@@ -1,0 +1,717 @@
+@@lab workshop-invoice-text
+title: Workshop Invoice Text
+summary: Print a neat invoice with exact totals from a list of repair jobs.
+track: Back end
+language: JavaScript
+runtime: node
+difficulty: Beginner
+type: Build
+industry: Repairs
+minutes: 35
+skills: Node.js, formatting, money
+team: Spoke and Chain
+entry: main.mjs
+@@brief
+## Background
+Spoke and Chain repairs bicycles. Its invoices are typed by hand, columns never line up, and totals are sometimes one paisa out because prices are added as decimals.
+## Goal
+Complete `invoice.mjs` so that `main.mjs` prints a tidy invoice.
+## Requirements
+- `toPaise(text)` turns a price such as `250`, `99.5` or `99.50` into whole paise. Anything else, such as `-1`, `1.234`, `1,000` or an empty text, throws an error that contains `price`.
+- `money(paise)` returns text with 2 decimals and Indian digit grouping, such as `1,25,000.00`.
+- `totals(lines, taxPercent)` takes lines of `{name, quantity, price}` with the price as text. It returns `{net, tax, total}` in paise. Tax is worked out once on the whole net amount and rounded to the nearest paisa, with a half rounded up.
+- `invoice(lines, taxPercent)` returns text. Each line shows `name x quantity` on the left and its amount on the right, and is exactly 40 characters wide.
+- After the lines come 40 dashes, then `Net`, `Tax 18%` and `Total` in the same two-column form.
+- When the left text would leave no space before the amount, shorten it so that it ends in `...` and exactly one space remains.
+@@file main.mjs
+import {invoice} from './invoice.mjs';
+
+console.log(invoice([
+  {name: 'Brake pads', quantity: 2, price: '249.50'},
+  {name: 'Full service with wheel truing and frame wash', quantity: 1, price: '1500'},
+  {name: 'Inner tube', quantity: 3, price: '180.10'},
+], 18));
+@@file invoice.mjs
+export function toPaise(text) {
+  // TODO
+  return Number(text) * 100;
+}
+
+export function money(paise) {
+  // TODO
+  return String(paise / 100);
+}
+
+export function totals(lines, taxPercent) {
+  // TODO
+  return {net: 0, tax: 0, total: 0};
+}
+
+export function invoice(lines, taxPercent) {
+  // TODO
+  return lines.map(line => line.name).join('\n');
+}
+@@tests
+const {toPaise,money,totals,invoice}=await import('./invoice.mjs');
+check('Prices become whole paise',()=>{for(const [t,p] of [['250',25000],['99.5',9950],['1.15',115],['0.07',7],['19.99',1999]])assert.equal(toPaise(t),p,`${t} became ${toPaise(t)}`);});
+check('Bad prices are refused',()=>{for(const t of ['','-1','1.234','1,000','abc','5.','1e3',' 5'])assert.throws(()=>toPaise(t),/price/i,`"${t}" was accepted`);});
+check('Money uses Indian grouping and 2 decimals',()=>{assert.deepEqual([0,5,100000,12500000].map(money),['0.00','0.05','1,000.00','1,25,000.00']);});
+check('Tax is rounded once on the whole amount',()=>{assert.deepEqual(totals([{name:'a',quantity:3,price:'0.10'},{name:'b',quantity:1,price:'0.02'}],18),{net:32,tax:6,total:38});assert.deepEqual(totals([{name:'a',quantity:1,price:'0.05'}],10),{net:5,tax:1,total:6});assert.deepEqual(totals([],18),{net:0,tax:0,total:0});});
+check('Every line is 40 characters with the amount on the right',()=>{const rows=invoice([{name:'Bell',quantity:2,price:'60'}],18).split('\n');assert.equal(rows.length,5,`there were ${rows.length} lines, expected 5`);for(const r of rows)assert.equal(r.length,40,`"${r}" has ${r.length} characters`);assert.equal(rows[0],'Bell x 2'+' '.repeat(26)+'120.00');assert.equal(rows[1],'-'.repeat(40));assert.match(rows[2],/^Net +120\.00$/);assert.match(rows[3],/^Tax 18% +21\.60$/);assert.match(rows[4],/^Total +141\.60$/);});
+check('Long names are shortened with one space left',()=>{const long=invoice([{name:'W'.repeat(60),quantity:1,price:'1500'}],0).split('\n')[0];assert.equal(long,'W'.repeat(28)+'... 1,500.00');const fits=invoice([{name:'V'.repeat(27),quantity:1,price:'1500'}],0).split('\n')[0];assert.equal(fits,'V'.repeat(27)+' x 1 1,500.00');});
+@@solution invoice.mjs
+const WIDTH = 40;
+
+export function toPaise(text) {
+  const parts = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+  if (!parts) throw new Error(`"${text}" is not a price`);
+  return Number(parts[1]) * 100 + Number((parts[2] || '').padEnd(2, '0'));
+}
+
+export function money(paise) {
+  return (paise / 100).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+const amount = line => line.quantity * toPaise(line.price);
+
+export function totals(lines, taxPercent) {
+  const net = lines.reduce((sum, line) => sum + amount(line), 0);
+  const tax = Math.round(net * taxPercent / 100);
+  return {net, tax, total: net + tax};
+}
+
+function row(left, paise) {
+  const right = money(paise), room = WIDTH - right.length - 1;
+  if (left.length > room) left = left.slice(0, room - 3) + '...';
+  return left.padEnd(room + 1) + right;
+}
+
+export function invoice(lines, taxPercent) {
+  const {net, tax, total} = totals(lines, taxPercent);
+  return [
+    ...lines.map(line => row(`${line.name} x ${line.quantity}`, amount(line))),
+    '-'.repeat(WIDTH),
+    row('Net', net),
+    row(`Tax ${taxPercent}%`, tax),
+    row('Total', total),
+  ].join('\n');
+}
+@@lab duplicate-file-finder
+title: Duplicate File Finder
+summary: Build a command line tool that finds identical files, whatever their names.
+track: DevOps & automation
+language: JavaScript
+runtime: node
+difficulty: Beginner
+type: Build
+industry: Media
+minutes: 45
+skills: Node.js, files, hashing
+team: Shutterbox
+entry: dupes.mjs
+args: photos
+@@brief
+## Background
+Shutterbox's shared folder is full of copies such as `beach.txt` and `beach (1).txt`. Names are no help, because some copies were renamed. The team needs a tool that compares what is inside the files.
+## Goal
+Complete `dupes.mjs` so that `node dupes.mjs photos` lists the copies.
+## Requirements
+- Search the folder and every folder inside it. Two files are copies when they have exactly the same bytes. Skip empty files.
+- For each group of copies print `7 bytes, 3 copies`, then each path on its own line with two spaces in front. Paths start from the folder that was given and always use `/`. Sort them in plain character order.
+- Print groups with the most wasted bytes first. Wasted bytes are the size times the number of extra copies. On a tie, sort by the first path.
+- Leave an empty line between groups. End with an empty line and `Wasted: 14 bytes`.
+- With no copies, print only `No copies found`.
+- `--min 10` ignores files smaller than 10 bytes. A value that is not a whole number is an error.
+- Exit with 0 on success. For a missing folder name, a folder that cannot be read or a bad `--min`, print a message starting with `error:` on stderr and exit with 2.
+@@file dupes.mjs
+import {readdirSync} from 'node:fs';
+
+const folder = process.argv[2];
+
+// TODO: look inside the files, group equal ones and print the report
+console.log(readdirSync(folder).join('\n'));
+@@readonly photos/beach.txt
+sand and sea
+@@readonly photos/cat.txt
+whiskers
+@@readonly photos/old/beach-copy.txt
+sand and sea
+@@readonly photos/old/tree.txt
+green leaves
+@@tests
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+const run=(...a)=>{const r=spawnSync(process.execPath,['--no-warnings','dupes.mjs',...a],{encoding:'utf8',timeout:9000});return {code:r.status,out:r.stdout.replaceAll('\r\n','\n').trimEnd(),err:r.stderr};};
+let n=0;const tree=files=>{const root='case'+(++n);mkdirSync(root);for(const [p,c] of Object.entries(files)){const parts=p.split('/');parts.pop();mkdirSync([root,...parts].join('/'),{recursive:true});writeFileSync(root+'/'+p,c);}return root;};
+check('The sample copies are found in both folders',()=>{const r=run('photos');assert.equal(r.out,'13 bytes, 2 copies\n  beach.txt\n  old/beach-copy.txt\n\nWasted: 13 bytes',`the report was:\n${r.out||r.err}`);assert.equal(r.code,0);});
+check('Files of the same size with other bytes are not copies',()=>{const r=run(tree({a:'one',b:'two','c/d':'six'}));assert.equal(r.out,'No copies found',`the report was:\n${r.out||r.err}`);assert.equal(r.code,0);});
+check('The most wasted bytes come first',()=>{const r=run(tree({'z/1':'bb','a/1':'bb',m:'bb',big1:'x'.repeat(9),big2:'x'.repeat(9),q1:'cccc',q2:'cccc'}));assert.equal(r.out,'9 bytes, 2 copies\n  big1\n  big2\n\n2 bytes, 3 copies\n  a/1\n  m\n  z/1\n\n4 bytes, 2 copies\n  q1\n  q2\n\nWasted: 17 bytes',`the report was:\n${r.out||r.err}`);});
+check('Empty files are skipped and bytes are compared exactly',()=>{const r=run(tree({a:'',b:'',c:Buffer.from([0xff,0xfe]),d:Buffer.from([0xfe,0xff]),e:Buffer.from([0xff,0xfe])}));assert.equal(r.out,'2 bytes, 2 copies\n  c\n  e\n\nWasted: 2 bytes',`the report was:\n${r.out||r.err}`);});
+check('--min ignores small files',()=>{const f=tree({a:'abc',b:'abc',c:'abcd',d:'abcd'});assert.equal(run(f,'--min','4').out,'4 bytes, 2 copies\n  c\n  d\n\nWasted: 4 bytes');assert.equal(run('--min','5',f).out,'No copies found');});
+check('Mistakes exit with 2 and a short message',()=>{for(const a of [[],['nowhere'],['photos','--min','x'],['photos','--min','1.5'],['photos','--min']]){const r=run(...a);assert.equal(r.code,2,`"${a.join(' ')}" exited with ${r.code}`);assert.ok(r.err.startsWith('error:'),`stderr was ${r.err.slice(0,200)}`);}});
+@@solution dupes.mjs
+import {createHash} from 'node:crypto';
+import {readdirSync, readFileSync} from 'node:fs';
+import path from 'node:path';
+
+function* walk(root, inside = '') {
+  for (const entry of readdirSync(path.join(root, inside), {withFileTypes: true})) {
+    const name = inside ? inside + '/' + entry.name : entry.name;
+    if (entry.isDirectory()) yield* walk(root, name);
+    else if (entry.isFile()) yield name;
+  }
+}
+
+function options(args) {
+  let folder, min = 1;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--min') {
+      if (!/^\d+$/.test(args[++i] ?? '')) throw new Error('--min needs a whole number');
+      min = Math.max(1, Number(args[i]));
+    } else folder = args[i];
+  }
+  if (!folder) throw new Error('give the name of a folder');
+  return {folder, min};
+}
+
+try {
+  const {folder, min} = options(process.argv.slice(2));
+  const groups = new Map();
+  for (const name of walk(folder)) {
+    const data = readFileSync(path.join(folder, name));
+    if (data.length < min) continue;
+    const key = createHash('sha256').update(data).digest('hex');
+    if (!groups.has(key)) groups.set(key, {size: data.length, names: []});
+    groups.get(key).names.push(name);
+  }
+  const plain = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const copies = [...groups.values()].filter(group => group.names.length > 1);
+  for (const group of copies) {
+    group.names.sort(plain);
+    group.wasted = group.size * (group.names.length - 1);
+  }
+  copies.sort((a, b) => b.wasted - a.wasted || plain(a.names[0], b.names[0]));
+  if (!copies.length) console.log('No copies found');
+  else {
+    for (const {size, names} of copies) console.log(`${size} bytes, ${names.length} copies\n${names.map(n => '  ' + n).join('\n')}\n`);
+    console.log(`Wasted: ${copies.reduce((sum, group) => sum + group.wasted, 0)} bytes`);
+  }
+} catch (error) {
+  console.error('error: ' + error.message);
+  process.exitCode = 2;
+}
+@@lab weather-lookup-cache
+title: Weather Lookup Cache
+summary: Stop a busy page from asking a slow weather service the same question twice.
+track: Back end
+language: JavaScript
+runtime: node
+difficulty: Intermediate
+type: Build
+industry: Weather
+minutes: 60
+skills: caching, promises, async JavaScript
+team: Monsoon Watch
+entry: main.mjs
+@@brief
+## Background
+Monsoon Watch pays for every call to a weather service. When a storm starts, 500 people open the same city page at once, and the site makes 500 identical calls. Old answers also stay in memory for ever.
+## Goal
+Complete `cache.mjs` with a small cache that sits in front of any slow function.
+## Requirements
+- `createCache(load, {seconds, max, now})` returns an object with `get(key)`, `forget(key)` and `size()`. `load(key)` is the slow function and returns a promise. `now()` returns the time in milliseconds and defaults to `Date.now`.
+- `get(key)` returns a promise. It uses a saved answer that is younger than `seconds`. Otherwise it calls `load`. An answer's age counts from the moment it arrived, and an answer exactly `seconds` old is too old.
+- While a call for a key is running, every other `get` for that key waits for the same call.
+- A failed call is not saved. Everyone who was waiting gets the error, and the next `get` tries again.
+- At most `max` answers are kept. When a new one would be too many, drop the one that was used longest ago. A `get` that finds a saved answer counts as a use.
+- `forget(key)` removes a saved answer. If a call for that key is running, its result still goes to those waiting, but it is not saved, and the next `get` starts a new call.
+- `size()` is the number of saved answers. Keys can be anything a `Map` accepts, and the answers `undefined` and `null` are saved like any other.
+@@file main.mjs
+import {createCache} from './cache.mjs';
+
+let calls = 0;
+const slow = async city => {
+  calls++;
+  await new Promise(done => setTimeout(done, 50));
+  return `${city}: ${20 + city.length} degrees`;
+};
+const weather = createCache(slow, {seconds: 1, max: 2});
+console.log(await Promise.all([weather.get('Pune'), weather.get('Pune'), weather.get('Goa')]));
+console.log('Calls so far:', calls);
+await weather.get('Pune');
+await weather.get('Surat');
+await weather.get('Goa');
+console.log('Calls at the end:', calls, 'answers saved:', weather.size());
+@@file cache.mjs
+export function createCache(load, {seconds = 60, max = 100, now = Date.now} = {}) {
+  // TODO
+  return {
+    get: key => load(key),
+    forget(key) {},
+    size: () => 0,
+  };
+}
+@@tests
+const {createCache}=await import('./cache.mjs');
+const make=(o={},answer=k=>'v'+k)=>{const s={calls:[],time:0};s.cache=createCache(async k=>{s.calls.push(k);await null;return answer(k,s.calls.length);},{seconds:10,max:3,now:()=>s.time,...o});return s;};
+const held=(o={})=>{const s={calls:[],time:0};s.cache=createCache(k=>new Promise((yes,no)=>s.calls.push({k,yes,no})),{seconds:10,max:3,now:()=>s.time,...o});return s;};
+check('A saved answer is used until it is too old',async()=>{const s=make();assert.equal(await s.cache.get('a'),'va');s.time=9999;await s.cache.get('a');assert.equal(s.calls.length,1,`there were ${s.calls.length} calls`);s.time=10000;await s.cache.get('a');assert.equal(s.calls.length,2,'an answer exactly 10 seconds old was used');});
+check('Requests at the same time share one call',async()=>{const s=held();const all=Promise.all([s.cache.get('a'),s.cache.get('a'),s.cache.get('b')]);assert.deepEqual(s.calls.map(c=>c.k),['a','b']);s.calls[0].yes(1);s.calls[1].yes(2);assert.deepEqual(await all,[1,1,2]);});
+check('Age counts from when the answer arrived',async()=>{const s=held();const p=s.cache.get('a');s.time=8000;s.calls[0].yes(1);await p;s.time=17000;assert.equal(await Promise.race([s.cache.get('a'),new Promise(r=>setTimeout(r,20,'called again'))]),1);});
+check('Failures reach everyone and are not saved',async()=>{const s=held();const all=Promise.allSettled([s.cache.get('a'),s.cache.get('a')]);s.calls[0].no(Error('down'));assert.deepEqual((await all).map(r=>r.reason?.message),['down','down']);assert.equal(s.cache.size(),0);const p=s.cache.get('a');assert.equal(s.calls.length,2,'it did not try again');s.calls[1].yes('ok');assert.equal(await p,'ok');});
+check('A load function that throws straight away gives a rejected promise',async()=>{let n=0;const c=createCache(()=>{if(++n===1)throw Error('bad');return 'fine';});let p;assert.doesNotThrow(()=>{p=c.get('a');});await assert.rejects(p,/bad/);assert.equal(await c.get('a'),'fine');});
+check('The answer used longest ago is dropped',async()=>{const s=make();for(const k of 'abcad')await s.cache.get(k);assert.equal(s.cache.size(),3);await s.cache.get('a');assert.equal(s.calls.length,4,'a was dropped although it was used recently');await s.cache.get('b');assert.equal(s.calls.length,5,'b should have been dropped');});
+check('forget works during a running call',async()=>{const s=held();const old=s.cache.get('a');s.cache.forget('a');const fresh=s.cache.get('a');assert.equal(s.calls.length,2,'the next get did not start a new call');s.calls[1].yes('new');assert.equal(await fresh,'new');s.calls[0].yes('old');assert.equal(await old,'old');const p=s.cache.get('a');assert.equal(s.calls.length,2);assert.equal(await p,'new','the old result replaced the new one');s.cache.forget('a');assert.equal(s.cache.size(),0);});
+check('undefined is a real answer and key types stay apart',async()=>{const s=make({},()=>undefined);await s.cache.get(1);await s.cache.get(1);await s.cache.get('1');assert.deepEqual(s.calls,[1,'1']);assert.equal(s.cache.size(),2);});
+@@solution cache.mjs
+export function createCache(load, {seconds = 60, max = 100, now = Date.now} = {}) {
+  const saved = new Map();    // key -> {value, at}, least recently used first
+  const running = new Map();  // key -> promise
+
+  function start(key) {
+    const call = (async () => load(key))().then(
+      value => {
+        // After forget() another call may own this key, so check before saving.
+        if (running.get(key) === call) {
+          running.delete(key);
+          saved.delete(key);
+          saved.set(key, {value, at: now()});
+          while (saved.size > max) saved.delete(saved.keys().next().value);
+        }
+        return value;
+      },
+      error => {
+        if (running.get(key) === call) running.delete(key);
+        throw error;
+      },
+    );
+    running.set(key, call);
+    return call;
+  }
+
+  return {
+    get(key) {
+      const found = saved.get(key);
+      if (found && now() - found.at < seconds * 1000) {
+        saved.delete(key);
+        saved.set(key, found);
+        return Promise.resolve(found.value);
+      }
+      return running.get(key) || start(key);
+    },
+    forget(key) {
+      saved.delete(key);
+      running.delete(key);
+    },
+    size: () => saved.size,
+  };
+}
+@@lab payment-notice-receiver
+title: Payment Notice Receiver
+summary: Accept payment messages safely, even when they are forged or sent twice.
+track: Full stack
+language: JavaScript
+runtime: node
+difficulty: Intermediate
+type: Build
+industry: Payments
+minutes: 65
+skills: HTTP, signatures, idempotency
+team: Paper Lantern Books
+entry: main.mjs
+@@brief
+## Background
+Paper Lantern Books gets a message from its payment partner whenever a customer pays. The first version believed every message, so someone marked their own order as paid. The partner also repeats a message when it gets no quick reply, and orders were credited twice.
+## Goal
+Complete `receiver.mjs`. `main.mjs` starts the server and sends it a few messages. The secret in this lab is made up.
+## Requirements
+- `sign(secret, time, body)` returns the HMAC-SHA256 of `time + '.' + body` as lower case hex.
+- `createReceiver({secret, now})` returns a Node.js HTTP server that is not listening yet. `now()` returns the time in whole seconds. Every reply is JSON.
+- `POST /notices` needs the headers `x-time` and `x-signature`. Check the signature against the raw body, before reading it as JSON. Compare signatures with `crypto.timingSafeEqual`.
+- Reply 401 when a header is missing, the signature is wrong, or the time is more than 300 seconds away from `now()` in either direction.
+- After that, reply 400 when the body is not JSON or is not an object with a text `id`, a text `order` and a whole `paise` above zero.
+- The first time an `id` arrives, add its amount to the order and reply 200 with `{"status":"recorded"}`. For an `id` that was seen before, change nothing and reply 200 with `{"status":"repeated"}`.
+- A body over 10,000 bytes gets 413.
+- `GET /orders/A17` replies `{"order":"A17","paise":25000}`. An unknown order has 0. Any other request gets 404.
+@@file main.mjs
+import {createReceiver, sign} from './receiver.mjs';
+
+const secret = 'practice-secret', seconds = () => Math.floor(Date.now() / 1000);
+const server = createReceiver({secret, now: seconds});
+server.listen(0, '127.0.0.1', async () => {
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const send = async (notice, signature) => {
+    const body = JSON.stringify(notice), time = String(seconds());
+    const reply = await fetch(base + '/notices', {method: 'POST', body, headers: {'x-time': time, 'x-signature': signature ?? sign(secret, time, body)}});
+    console.log(reply.status, await reply.text());
+  };
+  await send({id: 'n1', order: 'A17', paise: 25000});
+  await send({id: 'n1', order: 'A17', paise: 25000});
+  await send({id: 'n2', order: 'A17', paise: 99999}, 'forged');
+  console.log(await (await fetch(base + '/orders/A17')).text());
+  server.close();
+});
+@@file receiver.mjs
+import http from 'node:http';
+
+export function sign(secret, time, body) {
+  // TODO
+  return '';
+}
+
+export function createReceiver({secret, now}) {
+  // TODO
+  return http.createServer((req, res) => {
+    res.writeHead(501, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: 'Not built yet'}));
+  });
+}
+@@tests
+import {createHmac} from 'node:crypto';
+const {createReceiver,sign}=await import('./receiver.mjs');
+const mac=(s,t,b)=>createHmac('sha256',s).update(t+'.'+b).digest('hex');
+async function open(work){let time=5000;const s=createReceiver({secret:'k',now:()=>time});await new Promise(r=>s.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${s.address().port}`;const reply=async r=>{const t=await r.text();let body;try{body=JSON.parse(t);}catch{throw Error('a reply was not JSON');}return {status:r.status,body};};
+const post=async(data,{at='5000',sig,headers}={})=>{const body=typeof data==='string'?data:JSON.stringify(data);return reply(await fetch(base+'/notices',{method:'POST',body,headers:headers||{'x-time':at,'x-signature':sig??mac('k',at,body)}}));};
+try{await work({post,get:async p=>reply(await fetch(base+p)),paid:async o=>(await reply(await fetch(base+'/orders/'+o))).body.paise,time:t=>{time=t;}});}finally{s.close();s.closeAllConnections?.();}}
+const N={id:'n1',order:'A1',paise:500},is=(r,s,w)=>assert.equal(r.status,s,`${w} replied ${r.status}, expected ${s}`);
+check('sign makes the right signature',()=>assert.equal(sign('k','12','{"a":1}'),mac('k','12','{"a":1}')));
+check('A signed notice is recorded',()=>open(async s=>{const r=await s.post(N);is(r,200,'The notice');assert.deepEqual(r.body,{status:'recorded'});assert.deepEqual((await s.get('/orders/A1')).body,{order:'A1',paise:500});assert.equal(await s.paid('Z9'),0);}));
+check('A repeated notice changes nothing',()=>open(async s=>{await s.post(N);const r=await s.post(N);is(r,200,'The repeat');assert.deepEqual(r.body,{status:'repeated'});await s.post({...N,paise:900});assert.equal(await s.paid('A1'),500);await s.post({...N,id:'n2',paise:1});assert.equal(await s.paid('A1'),501);}));
+check('Forged and unsigned notices get 401',()=>open(async s=>{is(await s.post(N,{sig:'0'.repeat(64)}),401,'A wrong signature');is(await s.post(N,{sig:'short'}),401,'A short signature');is(await s.post(N,{sig:'é'.repeat(64)}),401,'A strange signature');is(await s.post(N,{headers:{}}),401,'No headers');is(await s.post({...N,paise:9},{sig:mac('k','5000',JSON.stringify(N))}),401,'A changed amount');assert.equal(await s.paid('A1'),0);}));
+check('Old and future notices get 401',()=>open(async s=>{is(await s.post(N,{at:'4699'}),401,'301 seconds old');is(await s.post(N,{at:'5301'}),401,'301 seconds ahead');is(await s.post(N,{at:'soon'}),401,'A time that is not a number');is(await s.post(N,{at:'4700'}),200,'300 seconds old');}));
+check('Signed nonsense gets 400 after the signature check',()=>open(async s=>{for(const b of ['{','[]','null','5',{...N,id:''},{...N,id:5},{...N,order:undefined},{...N,paise:0},{...N,paise:1.5},{...N,paise:'5'}])is(await s.post(b),400,typeof b==='string'?b:JSON.stringify(b));is(await s.post('{',{sig:'bad'}),401,'Unsigned broken JSON');}));
+check('The signature uses the raw body',()=>open(async s=>{is(await s.post('{ "paise": 700,\n "order": "Zoë", "id": "x" }'),200,'JSON with spaces');assert.equal(await s.paid(encodeURIComponent('Zoë')),700);}));
+check('Large bodies and unknown paths are refused',()=>open(async s=>{is(await s.post({...N,note:'x'.repeat(10000)}),413,'A large body');is(await s.get('/notices'),404,'GET /notices');is(await s.get('/'),404,'GET /');is(await s.post(N),200,'The next notice');}));
+check('Order names such as __proto__ are only names',()=>open(async s=>{assert.equal(await s.paid('constructor'),0);await s.post({id:'__proto__',order:'__proto__',paise:5});assert.equal(await s.paid('__proto__'),5);}));
+@@solution receiver.mjs
+import {createHmac, timingSafeEqual} from 'node:crypto';
+import http from 'node:http';
+
+const LIMIT = 10000;
+
+export function sign(secret, time, body) {
+  return createHmac('sha256', secret).update(time + '.').update(body).digest('hex');
+}
+
+function sameText(a, b) {
+  const left = Buffer.from(a), right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+async function read(req) {
+  const parts = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    // Keep reading so the sender gets the reply, but do not keep the data.
+    if (size <= LIMIT) parts.push(part);
+  }
+  return size > LIMIT ? null : Buffer.concat(parts);
+}
+
+const text = value => typeof value === 'string' && value !== '';
+
+export function createReceiver({secret, now}) {
+  const seen = new Set(), paid = new Map();
+
+  async function answer(req) {
+    const {pathname} = new URL(req.url, 'http://localhost');
+    const order = pathname.match(/^\/orders\/([^/]+)$/);
+    if (req.method === 'GET' && order) {
+      const name = decodeURIComponent(order[1]);
+      return [200, {order: name, paise: paid.get(name) || 0}];
+    }
+    if (req.method !== 'POST' || pathname !== '/notices') return [404, {error: 'Not found'}];
+
+    const body = await read(req);
+    if (!body) return [413, {error: 'The body is too large'}];
+    const time = req.headers['x-time'], signature = req.headers['x-signature'];
+    if (!time || !signature || !/^\d+$/.test(time) || Math.abs(now() - Number(time)) > 300 || !sameText(signature, sign(secret, time, body)))
+      return [401, {error: 'The signature is not valid'}];
+
+    let notice;
+    try { notice = JSON.parse(body.toString()); } catch { return [400, {error: 'The body must be JSON'}]; }
+    if (!notice || !text(notice.id) || !text(notice.order) || !Number.isSafeInteger(notice.paise) || notice.paise <= 0)
+      return [400, {error: 'id, order and paise are required'}];
+    if (seen.has(notice.id)) return [200, {status: 'repeated'}];
+    seen.add(notice.id);
+    paid.set(notice.order, (paid.get(notice.order) || 0) + notice.paise);
+    return [200, {status: 'recorded'}];
+  }
+
+  return http.createServer(async (req, res) => {
+    let status, reply;
+    try { [status, reply] = await answer(req); } catch { status = 400; reply = {error: 'Bad request'}; }
+    res.writeHead(status, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify(reply));
+  });
+}
+@@lab tiny-router-repair
+title: Tiny Router Repair
+summary: Fix a small web router that hangs on errors and matches the wrong pages.
+track: Back end
+language: JavaScript
+runtime: node
+difficulty: Intermediate
+type: Repair
+industry: Software
+minutes: 50
+skills: routing, error handling, debugging
+team: Pebble Notes
+entry: main.mjs
+@@brief
+## Background
+Pebble Notes wrote its own router to avoid a large library. `/notes/new` opens the note called new, `/v1.0` also answers `/v1x0`, and one failing database call leaves the browser waiting for ever.
+## Goal
+Repair `router.mjs`. It does not need a real server: `handle` takes a plain request and returns a plain reply.
+## Requirements
+- `on(method, path, ...steps)` adds a route and returns the router. `handle({method, url})` returns a promise for `{status, body}`.
+- A part such as `:id` matches one part of the path that is not empty, and lands in `request.params`, decoded. A part that cannot be decoded gives status 400.
+- Every other character in a path means itself. One slash at the end of the URL is ignored.
+- A route with a fixed part beats a route with a `:name` in the same position, whichever was added first. Compare from left to right.
+- `request.query` is a plain object made from the query text. When a name repeats, the last value wins.
+- Steps run in order and get `(request, next)`. `next()` runs the following step and returns a promise for its reply. When the last step calls `next()`, the reply is 404.
+- A step may return a reply or a promise for one. If a step throws or rejects, the reply uses the error's `status` and its message. Without a `status`, reply 500 with the body `Something went wrong`, so that inner details stay private.
+- An unknown path gives 404. A known path with another method gives 405, with `allow` in the reply: the methods sorted and joined with `, `.
+@@file main.mjs
+import {Router} from './router.mjs';
+
+const router = new Router()
+  .on('GET', '/notes/:id', request => ({status: 200, body: `Note ${request.params.id}`}))
+  .on('GET', '/notes/new', () => ({status: 200, body: 'An empty note'}))
+  .on('GET', '/broken', async () => { throw new Error('password=1234'); });
+for (const url of ['/notes/7', '/notes/new', '/notes/a%20b/', '/nothing'])
+  console.log(url, await router.handle({method: 'GET', url}));
+console.log('POST /notes/7', await router.handle({method: 'POST', url: '/notes/7'}));
+console.log('/broken', await Promise.race([router.handle({method: 'GET', url: '/broken'}).catch(e => 'rejected: ' + e.message), new Promise(done => setTimeout(done, 200, 'no reply'))]));
+@@file router.mjs
+export class Router {
+  constructor() {
+    this.routes = [];
+  }
+
+  on(method, path, ...steps) {
+    const names = [];
+    const pattern = new RegExp('^' + path.replace(/:(\w+)/g, (_, name) => { names.push(name); return '(.*)'; }));
+    this.routes.push({method, pattern, names, steps});
+    return this;
+  }
+
+  async handle({method, url}) {
+    const [path, search] = url.split('?');
+    for (const route of this.routes) {
+      const match = path.match(route.pattern);
+      if (match && route.method === method) {
+        const params = Object.fromEntries(route.names.map((name, i) => [name, match[i + 1]]));
+        const request = {method, url, params, query: Object.fromEntries((search || '').split('&').map(pair => pair.split('=')))};
+        let reply;
+        const run = i => { reply = route.steps[i](request, () => run(i + 1)); return reply; };
+        run(0);
+        return reply;
+      }
+    }
+    return {status: 404, body: 'Not found'};
+  }
+}
+@@tests
+const {Router}=await import('./router.mjs');
+const ok=body=>()=>({status:200,body}),get=(r,url)=>r.handle({method:'GET',url});
+check('Names match one part and are decoded',async()=>{const r=new Router().on('GET','/a/:x/b/:y',q=>({status:200,body:q.params}));assert.deepEqual({...(await get(r,'/a/1/b/c%2Fd%20e')).body},{x:'1',y:'c/d e'});for(const u of ['/a/1/2/b/3','/a//b/3','/a/1/b/3/4','/z/a/1/b/3'])assert.equal((await get(r,u)).status,404,`${u} matched`);assert.equal((await get(r,'/a/%E0%A4%A/b/1')).status,400);});
+check('Other characters mean themselves',async()=>{const r=new Router().on('GET','/v1.0',ok('v')).on('GET','/a+b',ok('p'));assert.equal((await get(r,'/v1x0')).status,404);assert.equal((await get(r,'/v1.0')).status,200);assert.equal((await get(r,'/v1.0/')).status,200,'the slash at the end was not ignored');assert.equal((await get(r,'/a+b')).body,'p');assert.equal((await get(r,'/v1.0//')).status,404);});
+check('Fixed parts beat names, from left to right',async()=>{const r=new Router().on('GET','/:a/:b',ok('names')).on('GET','/:a/new',ok('second')).on('GET','/notes/:b',ok('first'));assert.equal((await get(r,'/notes/new')).body,'first');assert.equal((await get(r,'/tags/new')).body,'second');assert.equal((await get(r,'/x/y')).body,'names');});
+check('The home page works and queries are read',async()=>{const r=new Router().on('GET','/',q=>({status:200,body:{...q.query}}));assert.deepEqual((await get(r,'/?a=1&b=x%20y+z&a=2&c')).body,{a:'2',b:'x y z',c:''});assert.deepEqual((await get(r,'/')).body,{});});
+check('Steps run in order around each other',async()=>{const log=[];const r=new Router().on('GET','/x',async(q,next)=>{log.push('in');const a=await next();log.push('out');return {...a,body:a.body+'!'};},async()=>{await null;log.push('page');return {status:200,body:'hi'};});assert.deepEqual(await get(r,'/x'),{status:200,body:'hi!'});assert.deepEqual(log,['in','page','out']);const s=new Router().on('GET','/x',(q,next)=>next()).on('GET','/stop',()=>({status:403,body:'no'}),()=>{throw Error('should not run');});assert.equal((await get(s,'/x')).status,404);assert.equal((await get(s,'/stop')).status,403);});
+check('Errors become replies without inner details',async()=>{const r=new Router().on('GET','/a',()=>{throw Error('secret');}).on('GET','/b',async()=>{throw Object.assign(Error('Not yours'),{status:403});}).on('GET','/c',async(q,next)=>next(),async()=>{throw Error('secret');});assert.deepEqual(await get(r,'/a'),{status:500,body:'Something went wrong'});assert.deepEqual(await get(r,'/b'),{status:403,body:'Not yours'});assert.deepEqual(await get(r,'/c'),{status:500,body:'Something went wrong'});});
+check('A wrong method gives 405 with the allowed ones',async()=>{const r=new Router().on('PUT','/a/:x',ok(1)).on('GET','/a/b',ok(2)).on('GET','/a/:x',ok(3));const p=await r.handle({method:'POST',url:'/a/b'});assert.equal(p.status,405);assert.equal(p.allow,'GET, PUT');assert.equal((await r.handle({method:'PUT',url:'/a/b'})).body,1,'PUT /a/b should use the route with a name');});
+@@solution router.mjs
+const split = path => path.replace(/^\//, '').replace(/\/$/, '').split('/');
+
+export class Router {
+  constructor() {
+    this.routes = [];
+  }
+
+  on(method, path, ...steps) {
+    const parts = split(path);
+    // A fixed part sorts before a name, so "01" comes before "1".
+    this.routes.push({method, parts, steps, rank: parts.map(part => (part.startsWith(':') ? '1' : '0')).join('')});
+    this.routes.sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0));
+    return this;
+  }
+
+  async handle({method, url}) {
+    const cut = url.indexOf('?'), path = cut < 0 ? url : url.slice(0, cut), search = cut < 0 ? '' : url.slice(cut + 1);
+    const parts = split(path);
+    const fits = this.routes.filter(route => route.parts.length === parts.length &&
+      route.parts.every((part, i) => (part.startsWith(':') ? parts[i] !== '' : part === parts[i])));
+    if (!fits.length) return {status: 404, body: 'Not found'};
+    const route = fits.find(fit => fit.method === method);
+    if (!route) return {status: 405, body: 'Method not allowed', allow: [...new Set(fits.map(fit => fit.method))].sort().join(', ')};
+
+    const params = {};
+    try {
+      route.parts.forEach((part, i) => { if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(parts[i]); });
+    } catch {
+      return {status: 400, body: 'Bad request'};
+    }
+    const request = {method, url, params, query: Object.fromEntries(new URLSearchParams(search))};
+    const run = async i => (i < route.steps.length ? route.steps[i](request, () => run(i + 1)) : {status: 404, body: 'Not found'});
+    try {
+      return await run(0);
+    } catch (error) {
+      return error.status ? {status: error.status, body: error.message} : {status: 500, body: 'Something went wrong'};
+    }
+  }
+}
+@@lab shared-notes-store
+title: Shared Notes Store
+summary: Keep two people from overwriting each other's notes, using SQLite.
+track: Full stack
+language: JavaScript
+runtime: node
+difficulty: Advanced
+type: Build
+industry: Software
+minutes: 80
+skills: SQLite, versions, pagination
+team: Pebble Notes
+entry: main.mjs
+@@brief
+## Background
+Two people opened the same note in Pebble Notes. Both pressed Save, and the first person's work disappeared. The team also wants a list that does not skip notes when new ones arrive while someone is paging through it.
+## Goal
+Complete `store.mjs` with the SQLite that comes with Node.js.
+## Requirements
+- `openStore(file)` opens the database, creates what it needs, and works again on a file that already exists. It returns the functions below. Use `?` in SQL for every value.
+- `create({title, body})` returns `{id, title, body, version: 1}`. The title is trimmed and must have 1 to 100 characters. The body is text and may be empty. Anything else throws an error with `code` set to `INVALID`.
+- `get(id)` returns the note, or `null`.
+- `update(id, version, changes)` changes `title`, `body` or both, adds 1 to the version and returns the note. If `version` is not the current one, throw an error with `code` `CONFLICT` and the current note in `current`. For a missing note the `code` is `MISSING`. New values follow the same rules as in `create`. A call that fails changes nothing.
+- `history(id)` returns every earlier state as `{version, title, body}`, newest first. It stays available after the note is removed.
+- `remove(id, version)` deletes the note under the same version rules as `update`. The final state also goes to the history. Ids are never used again.
+- `list({limit = 20, after = null, search = ''})` returns `{notes, next}`, newest note first. `next` is the value to pass as `after` for the next page, or `null` on the last page. A note that is created or removed between pages must not make other notes repeat or go missing.
+- `search` keeps notes whose title or body contains the text, ignoring the case of the letters A to Z. The characters `%` and `_` mean themselves.
+- `close()` closes the database.
+@@file main.mjs
+import {openStore} from './store.mjs';
+
+const store = openStore(':memory:');
+const note = store.create({title: 'Trip', body: 'Pack a torch'});
+console.log(store.update(note.id, 1, {body: 'Pack a torch and a map'}));
+try {
+  store.update(note.id, 1, {body: 'Pack a tent'});
+  console.log('The first change was lost');
+} catch (error) {
+  console.log(error.code, 'the current text is:', error.current?.body);
+}
+console.log('Earlier:', store.history(note.id));
+for (let i = 1; i <= 5; i++) store.create({title: 'Note ' + i, body: ''});
+const first = store.list({limit: 3});
+console.log(first.notes.map(n => n.title), store.list({limit: 3, after: first.next}).notes.map(n => n.title));
+store.close();
+@@file store.mjs
+import {DatabaseSync} from 'node:sqlite';
+
+export function openStore(file) {
+  const db = new DatabaseSync(file);
+  // TODO: create the tables and complete the functions
+  return {
+    create: ({title, body}) => ({id: 1, title, body, version: 1}),
+    get: id => null,
+    update: (id, version, changes) => ({id, version: version + 1, ...changes}),
+    history: id => [],
+    remove(id, version) {},
+    list: ({limit = 20, after = null, search = ''} = {}) => ({notes: [], next: null}),
+    close: () => db.close(),
+  };
+}
+@@tests
+import {rmSync} from 'node:fs';
+const {openStore}=await import('./store.mjs');
+const raw=x=>JSON.parse(JSON.stringify(x)),code=(work,c,what)=>{try{work();}catch(e){assert.equal(e.code,c,`${what} failed with ${e.code||e.message}, expected ${c}`);return e;}throw Error(`${what} was accepted, expected ${c}`);};
+const open=work=>()=>{const s=openStore(':memory:');try{work(s);}finally{s.close();}};
+check('Notes are created and read back',open(s=>{const a=s.create({title:'  Hi ',body:"it's"});assert.deepEqual(raw(a),{id:a.id,title:'Hi',body:"it's",version:1});assert.deepEqual(raw(s.get(a.id)),raw(a));assert.equal(s.get(999),null);assert.equal(s.create({title:'x'.repeat(100),body:''}).title.length,100);}));
+check('Invalid notes are refused',open(s=>{for(const n of [{title:' ',body:''},{title:'x'.repeat(101),body:''},{title:5,body:''},{title:'a'},{title:'a',body:null}])code(()=>s.create(n),'INVALID',JSON.stringify(n).slice(0,40));assert.equal(s.list().notes.length,0);}));
+check('An old version cannot overwrite a newer one',open(s=>{const {id}=s.create({title:'a',body:'1'});assert.deepEqual(raw(s.update(id,1,{body:'2'})),{id,title:'a',body:'2',version:2});const e=code(()=>s.update(id,1,{body:'3'}),'CONFLICT','An old version');assert.deepEqual(raw(e.current),{id,title:'a',body:'2',version:2});assert.equal(s.get(id).body,'2');code(()=>s.update(id,3,{body:'3'}),'CONFLICT','A future version');code(()=>s.update(77,1,{body:'3'}),'MISSING','A missing note');}));
+check('A failed update leaves no trace',open(s=>{const {id}=s.create({title:'a',body:'1'});code(()=>s.update(id,1,{title:'b',body:9}),'INVALID','A bad body');code(()=>s.update(id,1,{title:' '}),'INVALID','An empty title');assert.deepEqual(raw(s.get(id)),{id,title:'a',body:'1',version:1});assert.deepEqual(raw(s.history(id)),[]);}));
+check('History keeps every earlier state',open(s=>{const {id}=s.create({title:'a',body:'1'});s.update(id,1,{body:'2'});s.update(id,2,{title:'b'});assert.deepEqual(raw(s.history(id)),[{version:2,title:'a',body:'2'},{version:1,title:'a',body:'1'}]);code(()=>s.remove(id,2),'CONFLICT','Removing an old version');s.remove(id,3);assert.equal(s.get(id),null);assert.deepEqual(raw(s.history(id)).map(h=>[h.version,h.title,h.body]),[[3,'b','2'],[2,'a','2'],[1,'a','1']]);code(()=>s.remove(id,3),'MISSING','Removing twice');}));
+check('Ids are never used again',open(s=>{const a=s.create({title:'a',body:''});s.remove(a.id,1);assert.notEqual(s.create({title:'b',body:''}).id,a.id);}));
+check('Pages stay in step while notes come and go',open(s=>{const ids=[];for(let i=0;i<7;i++)ids.push(s.create({title:'n'+i,body:''}).id);const one=s.list({limit:3});assert.deepEqual(one.notes.map(n=>n.title),['n6','n5','n4']);s.create({title:'new',body:''});s.remove(ids[4],1);const two=s.list({limit:3,after:one.next});assert.deepEqual(two.notes.map(n=>n.title),['n3','n2','n1']);const three=s.list({limit:3,after:two.next});assert.deepEqual(three.notes.map(n=>n.title),['n0']);assert.equal(three.next,null);}));
+check('A full last page has no next page',open(s=>{for(let i=0;i<4;i++)s.create({title:'n'+i,body:''});const one=s.list({limit:2});assert.notEqual(one.next,null);assert.equal(s.list({limit:2,after:one.next}).next,null);assert.deepEqual(raw(openEmpty()),{notes:[],next:null});}));
+const openEmpty=()=>{const s=openStore(':memory:');try{return s.list();}finally{s.close();}};
+check('Search ignores case and treats % and _ as text',open(s=>{for(const [title,body] of [['Rent','due 50% now'],['50 things','a_b'],['Milk','RENT later'],['axb','']])s.create({title,body});const f=q=>s.list({search:q}).notes.map(n=>n.title);assert.deepEqual(f('rent'),['Milk','Rent']);assert.deepEqual(f('50%'),['Rent']);assert.deepEqual(f('a_b'),['50 things']);assert.deepEqual(f("' OR 1=1 --"),[]);assert.deepEqual(f('\\'),[]);const p=s.list({search:'rent',limit:1});assert.deepEqual(s.list({search:'rent',limit:1,after:p.next}).notes.map(n=>n.title),['Rent']);}));
+check('Notes are still there after opening the file again',()=>{let s=openStore('notes.sqlite');const {id}=s.create({title:'keep',body:''});s.update(id,1,{body:'me'});s.close();s=openStore('notes.sqlite');try{assert.equal(s.get(id)?.body,'me');assert.equal(s.history(id).length,1);}finally{s.close();rmSync('notes.sqlite',{force:true});}});
+@@solution store.mjs
+import {DatabaseSync} from 'node:sqlite';
+
+const fail = (code, message, more) => Object.assign(new Error(message), {code, ...more});
+
+function check({title, body}) {
+  title = typeof title === 'string' ? title.trim() : '';
+  if (!title || title.length > 100) throw fail('INVALID', 'A title needs 1 to 100 characters');
+  if (typeof body !== 'string') throw fail('INVALID', 'The body must be text');
+  return {title, body};
+}
+
+export function openStore(file) {
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, version INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS history (note_id INTEGER NOT NULL, version INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (note_id, version));
+  `);
+
+  const get = id => {
+    const row = db.prepare('SELECT id, title, body, version FROM notes WHERE id = ?').get(id);
+    return row ? {...row} : null;
+  };
+
+  function together(work) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  // Checks the version and keeps the present state in the history.
+  function archive(id, version) {
+    const note = get(id);
+    if (!note) throw fail('MISSING', 'There is no such note');
+    if (note.version !== version) throw fail('CONFLICT', 'The note has changed since you opened it', {current: note});
+    db.prepare('INSERT INTO history (note_id, version, title, body) VALUES (?, ?, ?, ?)').run(id, note.version, note.title, note.body);
+    return note;
+  }
+
+  return {
+    get,
+    create(note) {
+      const {title, body} = check(note);
+      const {lastInsertRowid} = db.prepare('INSERT INTO notes (title, body, version) VALUES (?, ?, 1)').run(title, body);
+      return get(Number(lastInsertRowid));
+    },
+    update: (id, version, changes) => together(() => {
+      const note = archive(id, version);
+      const {title, body} = check({title: note.title, body: note.body, ...changes});
+      db.prepare('UPDATE notes SET title = ?, body = ?, version = version + 1 WHERE id = ?').run(title, body, id);
+      return get(id);
+    }),
+    history: id => db.prepare('SELECT version, title, body FROM history WHERE note_id = ? ORDER BY version DESC').all(id).map(row => ({...row})),
+    remove: (id, version) => together(() => {
+      archive(id, version);
+      db.prepare('DELETE FROM notes WHERE id = ?').run(id);
+    }),
+    list({limit = 20, after = null, search = ''} = {}) {
+      const like = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+      const rows = db.prepare(`
+        SELECT id, title, body, version FROM notes
+        WHERE id < ? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')
+        ORDER BY id DESC LIMIT ?`).all(after ?? Number.MAX_SAFE_INTEGER, like, like, limit + 1).map(row => ({...row}));
+      const notes = rows.slice(0, limit);
+      return {notes, next: rows.length > limit ? notes.at(-1).id : null};
+    },
+    close: () => db.close(),
+  };
+}

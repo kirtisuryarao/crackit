@@ -1,0 +1,491 @@
+@@lab support-ticket-sorter
+title: Support Ticket Sorter
+summary: Write a small Naive Bayes classifier that sends tickets to the right team.
+track: Machine learning
+language: Python
+runtime: python
+difficulty: Intermediate
+type: Build
+industry: Customer support
+minutes: 60
+skills: text classification, probability, Python
+team: Brightdesk support
+entry: main.py
+@@brief
+## Background
+Brightdesk reads every support ticket by hand to decide which team should answer it. The team wants a simple classifier that it can read from top to bottom and that needs nothing except Python.
+## Goal
+Complete `sorter.py` with a Naive Bayes text classifier.
+## Requirements
+- `words(text)` returns the lower case words in order. A word is a run of the letters a to z or digits. Everything else separates words.
+- `Sorter.train(tickets)` takes a list of `(text, team)` pairs and returns itself. Training again starts fresh.
+- `Sorter.scores(text)` returns a dictionary of team to log score: the log of the team's share of tickets, plus for each word the log of `(times the team used the word + 1) / (all words the team used + size of the vocabulary)`.
+- Ignore words that were never seen in training.
+- `Sorter.predict(text)` returns the team with the highest score. On a tie, return the name that comes first in the alphabet.
+- `train` with no tickets raises `ValueError`.
+@@file main.py
+from sorter import Sorter
+
+TICKETS = [
+    ("I was charged twice this month", "billing"),
+    ("Please refund my last invoice", "billing"),
+    ("The app crashes when I open a photo", "technical"),
+    ("Error 500 when I upload a file", "technical"),
+    ("How do I change my email address", "account"),
+    ("I cannot reset my password", "account"),
+]
+
+if __name__ == "__main__":
+    sorter = Sorter().train(TICKETS)
+    for text in ["Why was my card charged twice?", "The upload crashes with an error", "reset password email"]:
+        print(f"{sorter.predict(text):10} {text}")
+@@file sorter.py
+def words(text):
+    # TODO
+    return text.split()
+
+
+class Sorter:
+    def train(self, tickets):
+        # TODO
+        return self
+
+    def scores(self, text):
+        # TODO
+        return {}
+
+    def predict(self, text):
+        # TODO
+        return ""
+@@tests
+from math import log
+from sorter import Sorter, words
+T = [("red red car", "a"), ("blue car", "b"), ("blue sky", "b")]
+@check("words() lowers case and splits on punctuation")
+def _():
+    got = words("Can't open FILE-7, help!"); assert got == ["can", "t", "open", "file", "7", "help"], f"got {got}"
+@check("Scores follow the formula")
+def _():
+    s = Sorter().train(T).scores("red car"); assert set(s) == {"a", "b"}, f"teams were {sorted(s)}"
+    assert close(s["a"], log(1/3) + log(3/7) + log(2/7)), f"score a was {s['a']}"; assert close(s["b"], log(2/3) + log(1/8) + log(2/8)), f"score b was {s['b']}"
+@check("Repeated words count each time")
+def _():
+    s = Sorter().train(T); assert close(s.scores("red red")["a"], log(1/3) + 2 * log(3/7))
+@check("Unknown words change nothing")
+def _():
+    s = Sorter().train(T); assert s.scores("car zebra") == s.scores("car") and s.scores("car")
+@check("Tickets reach the right team")
+def _():
+    from main import TICKETS
+    s = Sorter().train(TICKETS); got = [s.predict(t) for t in ["refund my invoice", "app error 500", "change password"]]; assert got == ["billing", "technical", "account"], f"got {got}"
+@check("Ties go to the first name in the alphabet")
+def _():
+    got = Sorter().train([("x", "zeta"), ("x", "alpha")]).predict("x"); assert got == "alpha", f"got {got}"
+@check("Training again forgets the old tickets")
+def _():
+    s = Sorter().train(T); s.train([("moon", "c")]); assert set(s.scores("red")) == {"c"}
+@check("Training with nothing is refused")
+def _(): raises(ValueError, Sorter().train, [])
+@@solution sorter.py
+import re
+from collections import Counter, defaultdict
+from math import log
+
+
+def words(text):
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+class Sorter:
+    def train(self, tickets):
+        if not tickets:
+            raise ValueError("train needs at least one ticket")
+        self.tickets, self.counts = Counter(), defaultdict(Counter)
+        for text, team in tickets:
+            self.tickets[team] += 1
+            self.counts[team].update(words(text))
+        self.vocabulary = {word for counts in self.counts.values() for word in counts}
+        return self
+
+    def scores(self, text):
+        known = [word for word in words(text) if word in self.vocabulary]
+        total = sum(self.tickets.values())
+        result = {}
+        for team, count in self.tickets.items():
+            seen = self.counts[team]
+            size = sum(seen.values()) + len(self.vocabulary)
+            result[team] = log(count / total) + sum(log((seen[word] + 1) / size) for word in known)
+        return result
+
+    def predict(self, text):
+        scores = self.scores(text)
+        return min(scores, key=lambda team: (-scores[team], team))
+@@lab night-log-triage
+title: Night Shift Log Triage
+summary: Build a command line tool that turns a server log into a short morning report.
+track: DevOps & automation
+language: Python
+runtime: python
+difficulty: Beginner
+type: Build
+industry: Cloud hosting
+minutes: 40
+skills: command line tools, parsing, exit codes
+team: Quarry Hosting operations
+entry: triage.py
+args: server.log
+@@brief
+## Background
+The night shift at Quarry Hosting leaves a log file for the morning team. Reading it takes half an hour. Most of it is noise, and a few lines from a broken device cannot be read at all.
+## Goal
+Complete `triage.py` so that `python triage.py server.log` prints a short report.
+## Requirements
+- A good line looks like `2026-05-02T01:14:09 ERROR disk: volume 3 is full`. That is time, level, service, a colon, and the message. Levels are `INFO`, `WARN` and `ERROR`.
+- Skip blank lines. Count every other line that does not fit as unreadable.
+- Print `ERROR`, `WARN` and `INFO` totals in that order, then `unreadable`, one per line, such as `ERROR 3`.
+- Then print a blank line and one line per service that has errors: `disk 2 last 2026-05-02T03:40:00`. Sort by most errors, then by name. The last time is the latest one, even if the lines are out of order.
+- When no service has errors, print only the four totals.
+- `--service disk` limits the levels and services to one service. Unreadable lines are still counted.
+- The exit code is 1 when the report contains errors and 0 when it does not. A file that cannot be opened prints a message starting with `error:` on stderr and exits with 2.
+@@file triage.py
+import argparse
+import sys
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Summarise a server log")
+    parser.add_argument("file")
+    parser.add_argument("--service")
+    options = parser.parse_args()
+    # TODO: read the file, count the lines and print the report
+    print("ERROR 0")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+@@readonly server.log
+2026-05-02T00:03:11 INFO web: started 4 workers
+2026-05-02T01:14:09 ERROR disk: volume 3 is full
+2026-05-02T01:15:00 WARN web: slow response 2.4 s
+#### device restarted ####
+
+2026-05-02T03:40:00 ERROR disk: write failed: volume 3
+2026-05-02T02:20:41 ERROR mail: queue is stuck
+2026-05-02T04:00:00 INFO backup: finished
+@@tests
+def report(text, *args):
+    with open("case.log", "w", encoding="utf-8") as f: f.write(text)
+    return run_cli("triage.py", "case.log", *args)
+SAMPLE = open("server.log", encoding="utf-8").read()
+@check("The sample report is right")
+def _():
+    code, out, err = report(SAMPLE); want = "ERROR 3\nWARN 1\nINFO 2\nunreadable 1\n\ndisk 2 last 2026-05-02T03:40:00\nmail 1 last 2026-05-02T02:20:41"
+    assert out.strip() == want, f"the report was:\n{out or err}"; assert code == 1, f"exit code was {code}"
+@check("A clean log prints four totals and exits 0")
+def _():
+    code, out, err = report("2026-01-01T00:00:00 INFO web: ok\n"); assert out.strip() == "ERROR 0\nWARN 0\nINFO 1\nunreadable 0", f"the report was:\n{out or err}"; assert code == 0, f"exit code was {code}"
+@check("The latest time wins when lines are out of order")
+def _():
+    code, out, _e = report("2026-01-01T09:00:00 ERROR db: b\n2026-01-01T07:00:00 ERROR db: a\n"); assert "db 2 last 2026-01-01T09:00:00" in out, f"the report was:\n{out}"
+@check("Unknown levels and broken lines are unreadable")
+def _():
+    code, out, _e = report("2026-01-01T09:00:00 FATAL db: b\nhello\n2026-01-01T07:00:00 ERROR db\n\n"); assert "unreadable 3" in out and "ERROR 0" in out, f"the report was:\n{out}"
+@check("--service limits the report")
+def _():
+    code, out, _e = report(SAMPLE, "--service", "mail"); assert out.strip() == "ERROR 1\nWARN 0\nINFO 0\nunreadable 1\n\nmail 1 last 2026-05-02T02:20:41", f"the report was:\n{out}"
+    code, out, _e = report(SAMPLE, "--service", "web"); assert code == 0, f"exit code for web was {code}"
+@check("Services are sorted by errors, then name")
+def _():
+    code, out, _e = report("".join(f"2026-01-01T0{i}:00:00 ERROR {s}: x\n" for i, s in enumerate(["pay", "auth", "zed", "zed"]))); names = [l.split()[0] for l in out.strip().split("\n\n")[-1].splitlines()]; assert names == ["zed", "auth", "pay"], f"order was {names}"
+@check("A missing file exits with 2 and a short message")
+def _():
+    code, out, err = run_cli("triage.py", "nope.log"); assert code == 2, f"exit code was {code}"; assert err.startswith("error:") and "Traceback" not in err, f"stderr was {err!r}"
+@@solution triage.py
+import argparse
+import re
+import sys
+from collections import Counter
+
+LINE = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) (INFO|WARN|ERROR) (\S+?): (.+)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Summarise a server log")
+    parser.add_argument("file")
+    parser.add_argument("--service")
+    options = parser.parse_args()
+    levels, errors, latest, unreadable = Counter(), Counter(), {}, 0
+    try:
+        with open(options.file, encoding="utf-8", errors="replace") as log:
+            for line in map(str.strip, log):
+                if not line:
+                    continue
+                match = LINE.fullmatch(line)
+                if not match:
+                    unreadable += 1
+                    continue
+                time, level, service, _ = match.groups()
+                if options.service and service != options.service:
+                    continue
+                levels[level] += 1
+                if level == "ERROR":
+                    errors[service] += 1
+                    latest[service] = max(time, latest.get(service, ""))
+    except OSError as problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
+    for level in ("ERROR", "WARN", "INFO"):
+        print(level, levels[level])
+    print("unreadable", unreadable)
+    if errors:
+        print()
+        for service, count in sorted(errors.items(), key=lambda item: (-item[1], item[0])):
+            print(service, count, "last", latest[service])
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+@@lab ticket-window-limiter
+title: Ticket Window Rate Limiter
+summary: Repair a rate limiter that lets fans through twice as fast as it should.
+track: Back end
+language: Python
+runtime: python
+difficulty: Intermediate
+type: Repair
+industry: Events
+minutes: 45
+skills: sliding window, debugging, data structures
+team: Velvet Rope Tickets
+entry: main.py
+@@brief
+## Background
+Velvet Rope Tickets allows 3 requests from one buyer in any 10 seconds. The limiter counts requests in fixed blocks of 10 seconds, so a buyer who waits for the edge of a block gets 6 requests in 2 seconds. Memory also grows until the service is restarted.
+## Goal
+Repair `limiter.py` so the limit holds for every 10 second stretch.
+## Requirements
+- `Limiter(limit, seconds, clock)` keeps its present interface. `clock` is a function that returns the current time in seconds.
+- `allow(buyer)` returns `True` and records the request when fewer than `limit` accepted requests happened in the last `seconds`. Otherwise it returns `False`.
+- A request made exactly `seconds` ago no longer counts.
+- Refused requests are not recorded, so a buyer who keeps pressing the button is not locked out for ever.
+- `wait_time(buyer)` returns how many seconds until the next request would be accepted, or 0 when it would be accepted now. It does not record anything.
+- `tracked()` returns how many buyers are held in memory. Buyers with nothing in the last `seconds` must be dropped by the next call to `allow`, whoever makes it.
+- A `limit` or `seconds` that is not above zero raises `ValueError`.
+@@file main.py
+from limiter import Limiter
+
+if __name__ == "__main__":
+    now = 0.0
+    limiter = Limiter(3, 10, lambda: now)
+    for now in [8, 9, 9.5, 10, 10.5, 11, 18, 19]:
+        print(f"{now:5} s", "allowed" if limiter.allow("fan-1") else "refused", "wait", limiter.wait_time("fan-1"))
+@@file limiter.py
+class Limiter:
+    def __init__(self, limit, seconds, clock):
+        self.limit = limit
+        self.seconds = seconds
+        self.clock = clock
+        self.blocks = {}
+
+    def allow(self, buyer):
+        block = int(self.clock() // self.seconds)
+        key = (buyer, block)
+        self.blocks[key] = self.blocks.get(key, 0) + 1
+        return self.blocks[key] <= self.limit
+
+    def wait_time(self, buyer):
+        return 0
+
+    def tracked(self):
+        return len(self.blocks)
+@@tests
+from limiter import Limiter
+class Time:
+    def __init__(self): self.now = 0.0
+    def __call__(self): return self.now
+def make(limit=3, seconds=10): t = Time(); return Limiter(limit, seconds, t), t
+def at(l, t, times, who="a"):
+    out = []
+    for x in times: t.now = x; out.append(l.allow(who))
+    return out
+@check("The limit holds across the edge of a block")
+def _():
+    got = at(*make(), [8, 9, 9.5, 10, 10.5, 11]); assert got == [True] * 3 + [False] * 3, f"got {got}"
+@check("A request exactly 10 seconds old no longer counts")
+def _():
+    got = at(*make(1), [0, 9.9, 10]); assert got == [True, False, True], f"got {got}"
+@check("Refused requests are not recorded")
+def _():
+    got = at(*make(1), [0, 5, 6, 7, 8, 9, 10.5]); assert got[-1] is True, "the buyer stayed locked out"
+@check("Buyers do not affect each other")
+def _():
+    l, t = make(1); assert l.allow("a") and l.allow("b") and not l.allow("a")
+@check("wait_time says when the next request will pass")
+def _():
+    l, t = make(2); assert l.wait_time("a") == 0; at(l, t, [0, 4]); t.now = 6; w = l.wait_time("a"); assert close(w, 4), f"got {w}"; t.now = 10; assert l.wait_time("a") == 0; assert l.allow("a"); assert close(l.wait_time("a"), 4)
+@check("Quiet buyers are dropped from memory")
+def _():
+    l, t = make()
+    for i in range(500): l.allow(f"b{i}")
+    assert l.tracked() == 500; t.now = 11; l.allow("new"); assert l.tracked() == 1, f"{l.tracked()} buyers are still held"
+@check("Bad settings are refused")
+def _():
+    for a, b in ((0, 1), (1, 0), (-1, 5)): raises(ValueError, Limiter, a, b, lambda: 0)
+@@solution limiter.py
+from collections import OrderedDict, deque
+
+
+class Limiter:
+    def __init__(self, limit, seconds, clock):
+        if limit <= 0 or seconds <= 0:
+            raise ValueError("limit and seconds must be above zero")
+        self.limit, self.seconds, self.clock = limit, seconds, clock
+        self.accepted = OrderedDict()  # buyer -> accepted times, least recently accepted buyer first
+
+    def _drop_old(self, now):
+        while self.accepted:
+            buyer, times = next(iter(self.accepted.items()))
+            if now - times[-1] < self.seconds:
+                break
+            del self.accepted[buyer]
+
+    def allow(self, buyer):
+        now = self.clock()
+        self._drop_old(now)
+        times = self.accepted.get(buyer, deque())
+        while times and now - times[0] >= self.seconds:
+            times.popleft()
+        if len(times) >= self.limit:
+            return False
+        times.append(now)
+        self.accepted[buyer] = times
+        self.accepted.move_to_end(buyer)
+        return True
+
+    def wait_time(self, buyer):
+        now = self.clock()
+        recent = [t for t in self.accepted.get(buyer, ()) if now - t < self.seconds]
+        if len(recent) < self.limit:
+            return 0
+        return recent[-self.limit] + self.seconds - now
+
+    def tracked(self):
+        return len(self.accepted)
+@@lab settings-layer-merge
+title: Settings Layer Merge
+summary: Combine default, site and machine settings without surprises.
+track: DevOps & automation
+language: Python
+runtime: python
+difficulty: Beginner
+type: Build
+industry: Retail
+minutes: 35
+skills: dictionaries, recursion, JSON
+team: Corner Shop Systems
+entry: main.py
+@@brief
+## Background
+Corner Shop Systems runs the same till software in 60 shops. Settings come from three files: defaults, then the shop, then the till. Support staff keep asking which file a value came from.
+## Goal
+Complete `layers.py` so the files merge in a predictable way and every value can be traced.
+## Requirements
+- `merge(layers)` takes a list of `(name, settings)` pairs. Later layers win. It returns one dictionary.
+- When both values are dictionaries, merge them key by key. In every other case the later value replaces the earlier one completely, including lists.
+- A value of `None` removes the key, along with anything under it.
+- `trace(layers)` returns a dictionary of dotted path to the name of the layer that set each final value, such as `{"printer.width": "till 4"}`. An empty dictionary that is a final value counts as a value.
+- The dictionaries passed in are never changed, and changing the result must not change them either.
+@@file main.py
+import json
+from layers import merge, trace
+
+if __name__ == "__main__":
+    layers = [(name, json.load(open(name + ".json", encoding="utf-8"))) for name in ("defaults", "shop", "till")]
+    print(json.dumps(merge(layers), indent=2))
+    for path, name in sorted(trace(layers).items()):
+        print(f"{path:20} {name}")
+@@file layers.py
+def merge(layers):
+    # TODO
+    result = {}
+    for name, settings in layers:
+        result.update(settings)
+    return result
+
+
+def trace(layers):
+    # TODO
+    return {}
+@@readonly defaults.json
+{"currency": "INR", "printer": {"width": 58, "logo": true}, "payments": ["cash", "card"]}
+@@readonly shop.json
+{"payments": ["cash", "card", "upi"], "printer": {"logo": null}}
+@@readonly till.json
+{"printer": {"width": 80}}
+@@tests
+import copy
+from layers import merge, trace
+def m(*d): return merge([(f"l{i}", x) for i, x in enumerate(d)])
+def t(*d): return trace([(f"l{i}", x) for i, x in enumerate(d)])
+@check("Nested settings are merged key by key")
+def _():
+    got = m({"a": {"x": 1, "y": 2}}, {"a": {"y": 3}}); assert got == {"a": {"x": 1, "y": 3}}, f"got {got}"
+@check("Lists and mixed types are replaced")
+def _():
+    got = m({"a": [1, 2], "b": {"x": 1}, "c": 5}, {"a": [3], "b": 7, "c": {"y": 1}}); assert got == {"a": [3], "b": 7, "c": {"y": 1}}, f"got {got}"
+@check("None removes a key at any depth")
+def _():
+    got = m({"a": 1, "b": {"x": 1, "y": 2}}, {"a": None, "b": {"x": None}, "zzz": None}); assert got == {"b": {"y": 2}}, f"got {got}"
+    got = m({"a": 1}, {"b": {"x": None, "y": 1}}); assert got == {"a": 1, "b": {"y": 1}}, f"got {got}"
+@check("A removed key can come back")
+def _():
+    got = m({"a": {"x": 1}}, {"a": None}, {"a": {"y": 2}}); assert got == {"a": {"y": 2}}, f"got {got}"
+@check("trace names the layer behind each value")
+def _():
+    got = t({"a": {"x": 1, "y": 2}, "b": 1}, {"a": {"y": 3}}, {"c": 0, "b": None}); assert got == {"a.x": "l0", "a.y": "l1", "c": "l2"}, f"got {got}"
+@check("trace forgets values that were replaced")
+def _():
+    got = t({"a": {"x": 1}}, {"a": 5}); assert got == {"a": "l1"}, f"got {got}"; got = t({"a": 5}, {"a": {"x": 1}}); assert got == {"a.x": "l1"}, f"got {got}"; assert t({"a": {}}) == {"a": "l0"}
+@check("Inputs stay separate from the result")
+def _():
+    a, b = {"a": {"x": [1]}}, {"b": {"y": [2]}}; keep = copy.deepcopy((a, b)); r = m(a, b); r["a"]["x"].append(9); r["b"]["y"].append(9); assert (a, b) == keep, "an input changed"
+@@solution layers.py
+import copy
+
+
+def _apply(target, settings, names, name, prefix=""):
+    for key, value in settings.items():
+        path = prefix + key
+        both = isinstance(value, dict) and isinstance(target.get(key), dict)
+        if not both:
+            target.pop(key, None)
+            for old in [p for p in names if p == path or p.startswith(path + ".")]:
+                del names[old]
+        if value is None:
+            continue
+        if isinstance(value, dict):
+            inner = target.setdefault(key, {})
+            names.pop(path, None)
+            _apply(inner, value, names, name, path + ".")
+            if not inner:
+                names[path] = name
+        else:
+            target[key] = copy.deepcopy(value)
+            names[path] = name
+
+
+def _build(layers):
+    result, names = {}, {}
+    for name, settings in layers:
+        _apply(result, settings, names, name)
+    return result, names
+
+
+def merge(layers):
+    return _build(layers)[0]
+
+
+def trace(layers):
+    return _build(layers)[1]

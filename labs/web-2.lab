@@ -1,0 +1,768 @@
+@@lab farm-stall-price-board
+title: Farm Stall Price Board
+summary: Lay out a price board that fits a phone, a tablet and a wide screen.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Beginner
+type: Build
+industry: Agriculture
+minutes: 35
+skills: CSS grid, responsive layout, semantic HTML
+team: Riverbend Farm Stall
+entry: index.html
+@@brief
+## Background
+Riverbend Farm Stall shows today's prices on one web page. Farmers open it on phones, the stall shows it on a tablet, and the office has a wide screen. Now the page is one long column everywhere, and long names push the page sideways.
+## Goal
+Complete `board.css`. The HTML is ready and should stay as it is.
+## Requirements
+- Below 600 pixels the cards are in 1 column. From 600 pixels there are 2 columns, and from 900 pixels there are 3.
+- Columns are equally wide with a gap of 16 pixels between cards, across and down.
+- The board is at most 1080 pixels wide and centred, with at least 16 pixels of space at both sides.
+- Cards in one row are equally tall. The price sits at the bottom of its card, so prices in a row line up.
+- The page never scrolls sideways from 320 pixels up, even with a very long name.
+- A card with the class `sold` shows its price with a line through it. The text stays fully visible, so do not use `opacity`.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prices today</title>
+  <link rel="stylesheet" href="board.css">
+</head>
+<body>
+  <main class="board">
+    <article class="card"><h2>Tomatoes</h2><p>Picked this morning. Sweet and small, good for salads and chutney.</p><strong class="price">₹40 per kg</strong></article>
+    <article class="card"><h2>Okra</h2><p>Tender.</p><strong class="price">₹55 per kg</strong></article>
+    <article class="card sold"><h2>Mint</h2><p>Sold out until Friday.</p><strong class="price">₹10 a bunch</strong></article>
+    <article class="card"><h2>Extraordinarilylongheritagepumpkinvarietyname</h2><p>One left.</p><strong class="price">₹90 each</strong></article>
+    <article class="card"><h2>Spinach</h2><p>Washed.</p><strong class="price">₹20 a bunch</strong></article>
+  </main>
+</body>
+</html>
+@@file board.css
+body { margin: 0; font-family: system-ui, sans-serif; color: #20302a; background: #f4f6f2; }
+.card { padding: 16px; background: white; border: 1px solid #cdd6cf; border-radius: 8px; }
+/* TODO: lay out the board */
+@@tests
+const box=e=>e.getBoundingClientRect(),cards=()=>$$('.card').map(box),near=(a,b,m)=>assert.ok(Math.abs(a-b)<=1.5,`${m}: got ${Math.round(a*10)/10}, expected ${b}`);
+const columns=()=>new Set(cards().map(c=>Math.round(c.left))).size;
+const at=async(w,n)=>{await width(w);assert.equal(columns(),n,`at ${w} pixels there were ${columns()} columns, expected ${n}`);};
+check('Phones show 1 column with a 16 pixel gap',async()=>{await at(320,1);await at(599,1);const c=cards();near(c[1].top-c[0].bottom,16,'the gap between cards');});
+check('Tablets show 2 equal columns',async()=>{await at(600,2);await at(899,2);const c=cards();near(c[1].left-c[0].right,16,'the gap between columns');near(c[0].width,c[1].width,'the width of the columns');});
+check('Wide screens show 3 equal columns',async()=>{await at(900,3);const c=cards();near(c[2].left-c[1].right,16,'the gap between columns');near(c[2].width,c[0].width,'the width of the columns');});
+check('The board is centred and not too wide',async()=>{await width(1400);const c=cards(),left=Math.min(...c.map(x=>x.left)),right=document.documentElement.clientWidth-Math.max(...c.map(x=>x.right));near(left,right,'the space at the left and right');assert.ok(Math.max(...c.map(x=>x.right))-left<=1081,'the cards are wider than 1080 pixels together');assert.ok(Math.max(...c.map(x=>x.right))-left>=1000,'the board is too narrow');await width(700);assert.ok(Math.min(...cards().map(x=>x.left))>=15.5,'there is less than 16 pixels of space at the side');});
+check('Cards and prices in a row line up',async()=>{await width(1000);const c=cards(),p=$$('.price').map(box);for(const i of [1,2]){near(c[i].bottom,c[0].bottom,'the bottom of the cards');near(p[i].bottom,p[0].bottom,'the bottom of the prices');}assert.ok(c[0].bottom-p[0].bottom<30,'the price is not at the bottom of its card');});
+check('Nothing scrolls sideways',async()=>{for(const w of [320,600,900]){await width(w);const d=document.documentElement;assert.ok(d.scrollWidth<=d.clientWidth,`at ${w} pixels the page is ${d.scrollWidth} pixels wide`);const h=$$('.card h2')[3];assert.ok(h.scrollWidth<=h.clientWidth+1,`at ${w} pixels the long name leaves its card`);}});
+check('Sold cards are crossed out but readable',()=>{const line=e=>getComputedStyle(e).textDecorationLine;assert.ok(line($('.sold .price')).includes('line-through'));assert.ok(!line($('.card .price')).includes('line-through'),'other prices are crossed out too');for(let e=$('.sold .price');e;e=e.parentElement)assert.equal(getComputedStyle(e).opacity,'1','opacity was changed');});
+@@solution board.css
+body { margin: 0; font-family: system-ui, sans-serif; color: #20302a; background: #f4f6f2; }
+
+.board {
+  box-sizing: border-box;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 16px;
+  display: grid;
+  gap: 16px;
+  /* minmax(0, ...) stops a long word from making its column wider. */
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  background: white;
+  border: 1px solid #cdd6cf;
+  border-radius: 8px;
+}
+
+.card h2 { margin: 0; overflow-wrap: anywhere; }
+.price { margin-top: auto; }
+.sold .price { text-decoration: line-through; }
+
+@media (min-width: 600px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .board { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@@lab volunteer-signup-checks
+title: Volunteer Sign-up Checks
+summary: Tell people exactly what to correct in a form, in words a screen reader can find.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Beginner
+type: Build
+industry: Charity
+minutes: 45
+skills: forms, validation, accessibility
+team: Harbour Clean-up Day
+entry: index.html
+@@brief
+## Background
+Half of the people who start the sign-up form for Harbour Clean-up Day give up. When something is wrong, the page only says "Error" at the top, and nobody knows which field it means.
+## Goal
+Complete `signup.js`. The HTML is ready.
+## Requirements
+- Check the form when it is sent. The browser must not leave the page.
+- The name needs at least 2 characters after trimming. Otherwise show `Enter your name`.
+- The email needs text, one `@`, and a dot somewhere after it, without spaces. Otherwise show `Enter an email such as ana@example.com`.
+- The age must be a whole number from 16 to 99. Otherwise show `Enter an age from 16 to 99`.
+- Each message goes in the element whose id is the field's id followed by `-problem`. A wrong field gets `aria-invalid="true"` and an `aria-describedby` that names its message. A correct field has neither of them, and its message is empty.
+- After sending a form with mistakes, focus the first wrong field.
+- Once a field is marked wrong, check that field again on every `input` event. Do not show messages on fields that were not sent yet.
+- When all is well, hide the form and show `Thank you, Ana. See you at the harbour!` in `#done`, with the trimmed name, and move focus to `#done`.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Harbour Clean-up Day</title>
+  <style>
+    body { max-width: 420px; margin: 24px auto; padding: 0 16px; font-family: system-ui, sans-serif; }
+    label { display: block; margin-top: 16px; }
+    input { box-sizing: border-box; width: 100%; padding: 8px; font: inherit; }
+    [aria-invalid="true"] { border: 2px solid #b3261e; }
+    .problem { min-height: 1.4em; margin: 4px 0 0; color: #b3261e; }
+    button { margin-top: 12px; padding: 8px 16px; font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>Join the clean-up</h1>
+  <form id="signup" novalidate>
+    <label for="name">Name</label>
+    <input id="name" autocomplete="name">
+    <p class="problem" id="name-problem"></p>
+    <label for="email">Email</label>
+    <input id="email" type="text" inputmode="email" autocomplete="email">
+    <p class="problem" id="email-problem"></p>
+    <label for="age">Age</label>
+    <input id="age" inputmode="numeric">
+    <p class="problem" id="age-problem"></p>
+    <button>Sign up</button>
+  </form>
+  <p id="done" tabindex="-1" hidden></p>
+  <script src="signup.js"></script>
+</body>
+</html>
+@@file signup.js
+const form = document.getElementById('signup');
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  // TODO: check each field and show what is wrong
+});
+@@tests
+const f=id=>document.getElementById(id),note=id=>f(id+'-problem').textContent.trim(),ids=['name','email','age'];
+const type=(id,v)=>{f(id).value=v;f(id).dispatchEvent(new Event('input',{bubbles:true}));};
+const send=()=>$('#signup button').click();
+const M={name:'Enter your name',email:'Enter an email such as ana@example.com',age:'Enter an age from 16 to 99'};
+check('Typing before sending shows nothing',()=>{type('name','A');type('age','5');for(const id of ids){assert.equal(note(id),'',`${id} already has a message`);assert.ok(!f(id).hasAttribute('aria-invalid'));}type('name','');type('age','');});
+check('Sending an empty form explains every field',()=>{send();for(const id of ids){assert.equal(note(id),M[id]);assert.equal(f(id).getAttribute('aria-invalid'),'true');assert.ok((f(id).getAttribute('aria-describedby')||'').split(' ').includes(id+'-problem'),`${id} does not name its message`);}assert.equal(document.activeElement,f('name'),'the first wrong field does not have focus');assert.ok(!visible(f('done')));});
+check('A marked field is checked again while typing',()=>{type('name','  B ');assert.equal(note('name'),M.name);type('name',' Bo ');assert.equal(note('name'),'');assert.ok(!f('name').hasAttribute('aria-invalid')&&!f('name').hasAttribute('aria-describedby'),'the corrected field is still marked');assert.equal(note('email'),M.email,'another field changed');});
+check('Email rules',()=>{for(const v of ['ana','ana@','@example.com','ana@example','an a@example.com','a@b@example.com','ana@.']){type('email',v);send();assert.equal(note('email'),M.email,`"${v}" was accepted`);}type('email','ana.b+c@mail.example.org');assert.equal(note('email'),'');});
+check('Age rules',()=>{for(const v of ['15','100','16.5','abc','1e1','-20','']){type('age',v);send();assert.equal(note('age'),M.age,`"${v}" was accepted`);}assert.equal(document.activeElement,f('age'),'focus is not on the first wrong field');type('age','99');assert.equal(note('age'),'');type('age','16');assert.equal(note('age'),'');});
+check('A correct form shows the thank-you text',()=>{type('name','  Ana <b>K</b> ');send();assert.ok(!visible($('#signup')),'the form is still there');assert.ok(visible(f('done')));assert.equal(f('done').textContent.trim(),'Thank you, Ana <b>K</b>. See you at the harbour!');assert.equal(document.activeElement,f('done'),'#done does not have focus');});
+@@solution signup.js
+const form = document.getElementById('signup');
+const field = id => document.getElementById(id);
+
+const rules = {
+  name: [value => value.length >= 2, 'Enter your name'],
+  email: [value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value), 'Enter an email such as ana@example.com'],
+  age: [value => /^\d+$/.test(value) && Number(value) >= 16 && Number(value) <= 99, 'Enter an age from 16 to 99'],
+};
+
+function check(id) {
+  const input = field(id), [test, message] = rules[id], good = test(input.value.trim());
+  field(id + '-problem').textContent = good ? '' : message;
+  if (good) {
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-describedby');
+  } else {
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', id + '-problem');
+  }
+  return good;
+}
+
+for (const id of Object.keys(rules))
+  field(id).addEventListener('input', () => { if (field(id).hasAttribute('aria-invalid')) check(id); });
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  const wrong = Object.keys(rules).filter(id => !check(id));
+  if (wrong.length) return field(wrong[0]).focus();
+  form.hidden = true;
+  const done = field('done');
+  done.textContent = `Thank you, ${field('name').value.trim()}. See you at the harbour!`;
+  done.hidden = false;
+  done.focus();
+});
+@@lab ferry-timetable-sort
+title: Ferry Timetable Sorting
+summary: Make a timetable sortable by time, name and price without a library.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Intermediate
+type: Build
+industry: Transport
+minutes: 50
+skills: tables, sorting, accessibility
+team: Island Ferries
+entry: index.html
+@@brief
+## Background
+Island Ferries prints its timetable on a web page. Passengers want the cheapest or the quickest ferry first. A quick attempt sorted everything as text, so 9:05 came after 14:30 and ₹1,200 came before ₹300.
+## Goal
+Complete `timetable.js`. The HTML is ready.
+## Requirements
+- Turn the text of every column heading into a `<button>` with the same text. Use the heading's `data-type`: `text`, `time` or `money`.
+- The first click on a heading sorts from low to high, the next click from high to low, and so on. Clicking another heading starts with low to high again.
+- Text ignores capital letters. Times such as `9:05` and `14:30` sort by the time of day. Prices such as `₹1,200` sort by amount.
+- A cell with `-` has no value. Those rows come last in both directions.
+- Rows with equal values keep the order they had in the original page, in both directions.
+- The sorted heading has `aria-sort` set to `ascending` or `descending`. No other heading has the attribute.
+- After each sort, `#status` says for example `Sorted by Price, high to low`.
+- The text box `#filter` shows only rows whose route contains the text, ignoring capital letters and spaces around it. Sorting and filtering work together. With no match, show `#none`.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ferry timetable</title>
+  <style>
+    body { max-width: 640px; margin: 24px auto; padding: 0 16px; font-family: system-ui, sans-serif; }
+    table { width: 100%; margin-top: 16px; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid #ccc; text-align: left; }
+    th button { padding: 0; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Ferries today</h1>
+  <label>Find a route <input id="filter"></label>
+  <table>
+    <thead><tr><th data-type="text">Route</th><th data-type="time">Leaves</th><th data-type="money">Price</th></tr></thead>
+    <tbody>
+      <tr><td>Port Town to Coral Bay</td><td>14:30</td><td>₹300</td></tr>
+      <tr><td>Coral Bay to Lighthouse</td><td>9:05</td><td>₹1,200</td></tr>
+      <tr><td>lighthouse to Port Town</td><td>-</td><td>₹80</td></tr>
+      <tr><td>Port Town to Lighthouse</td><td>10:15</td><td>₹300</td></tr>
+      <tr><td>Coral Bay to Port Town</td><td>9:05</td><td>-</td></tr>
+    </tbody>
+  </table>
+  <p id="none" hidden>No ferries match.</p>
+  <p id="status" role="status"></p>
+  <script src="timetable.js"></script>
+</body>
+</html>
+@@file timetable.js
+const table = document.querySelector('table');
+const body = table.tBodies[0];
+
+// TODO: add the buttons, the sorting and the filter
+@@tests
+const col=n=>$$('tbody tr').filter(visible).map(r=>r.cells[n].textContent.trim()),heads=()=>$$('th'),hit=i=>{const b=heads()[i].querySelector('button');assert.ok(b,'the heading has no button');b.click();};
+const sorts=()=>heads().map(h=>h.getAttribute('aria-sort')),filter=v=>{const i=$('#filter');i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}));};
+const status=()=>$('#status').textContent.trim();
+check('Every heading holds one button with its text',()=>{assert.deepEqual(heads().map(h=>h.querySelectorAll('button').length),[1,1,1]);assert.deepEqual(heads().map(h=>h.textContent.trim()),['Route','Leaves','Price']);assert.deepEqual(sorts(),[null,null,null]);});
+check('Prices sort by amount with missing ones last',()=>{hit(2);assert.deepEqual(col(2),['₹80','₹300','₹300','₹1,200','-']);assert.deepEqual(sorts(),[null,null,'ascending']);assert.equal(status(),'Sorted by Price, low to high');hit(2);assert.deepEqual(col(2),['₹1,200','₹300','₹300','₹80','-']);assert.deepEqual(sorts(),[null,null,'descending']);assert.equal(status(),'Sorted by Price, high to low');});
+check('Times sort by the time of day',()=>{hit(1);assert.deepEqual(col(1),['9:05','9:05','10:15','14:30','-']);assert.deepEqual(sorts(),[null,'ascending',null]);hit(1);assert.deepEqual(col(1),['14:30','10:15','9:05','9:05','-']);});
+check('Equal rows keep the order of the page',()=>{hit(0);hit(0);hit(2);assert.deepEqual(col(0).slice(1,3),['Port Town to Coral Bay','Port Town to Lighthouse'],'low to high');hit(2);assert.deepEqual(col(0).slice(1,3),['Port Town to Coral Bay','Port Town to Lighthouse'],'high to low');hit(1);assert.deepEqual(col(0).slice(0,2),['Coral Bay to Lighthouse','Coral Bay to Port Town']);});
+check('Text ignores capital letters',()=>{hit(0);assert.deepEqual(col(0),['Coral Bay to Lighthouse','Coral Bay to Port Town','lighthouse to Port Town','Port Town to Coral Bay','Port Town to Lighthouse']);});
+check('The filter works together with sorting',()=>{hit(2);filter('  LIGHT ');assert.deepEqual(col(2),['₹80','₹300','₹1,200']);hit(2);assert.deepEqual(col(2),['₹1,200','₹300','₹80']);assert.ok(!visible($('#none')));filter('moon');assert.equal(col(0).length,0);assert.ok(visible($('#none')),'#none is not shown');filter('');assert.equal(col(0).length,5);assert.ok(!visible($('#none')));});
+check('The filter looks at the route only',()=>{filter('300');assert.equal(col(0).length,0);filter('');});
+@@solution timetable.js
+const table = document.querySelector('table');
+const body = table.tBodies[0];
+const rows = [...body.rows];
+const headings = [...table.tHead.rows[0].cells];
+const filter = document.getElementById('filter');
+
+const read = {
+  text: text => text.toLowerCase(),
+  time: text => { const [hours, minutes] = text.split(':').map(Number); return hours * 60 + minutes; },
+  money: text => Number(text.replace(/[^\d.]/g, '')),
+};
+
+function value(row, column) {
+  const text = row.cells[column].textContent.trim();
+  return text === '-' ? null : read[headings[column].dataset.type](text);
+}
+
+function sort(column) {
+  const heading = headings[column], down = heading.getAttribute('aria-sort') === 'ascending';
+  // Array.sort is stable, so starting from the original order keeps equal rows in it.
+  const sorted = [...rows].sort((first, second) => {
+    const a = value(first, column), b = value(second, column);
+    if (a === null || b === null) return (a === null) - (b === null);
+    const order = a < b ? -1 : a > b ? 1 : 0;
+    return down ? -order : order;
+  });
+  body.append(...sorted);
+  headings.forEach(other => other.removeAttribute('aria-sort'));
+  heading.setAttribute('aria-sort', down ? 'descending' : 'ascending');
+  document.getElementById('status').textContent = `Sorted by ${heading.textContent}, ${down ? 'high to low' : 'low to high'}`;
+}
+
+headings.forEach((heading, column) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = heading.textContent;
+  button.addEventListener('click', () => sort(column));
+  heading.replaceChildren(button);
+});
+
+filter.addEventListener('input', () => {
+  const text = filter.value.trim().toLowerCase();
+  for (const row of rows) row.hidden = !row.cells[0].textContent.toLowerCase().includes(text);
+  document.getElementById('none').hidden = rows.some(row => !row.hidden);
+});
+@@lab booking-cancel-dialog
+title: Booking Cancel Dialog
+summary: Repair a confirmation box that cancels the wrong booking and traps keyboard users.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Intermediate
+type: Repair
+industry: Travel
+minutes: 45
+skills: dialogs, focus, event handling
+team: Pinecone Cabins
+entry: index.html
+@@brief
+## Background
+Guests of Pinecone Cabins cancelled one booking and lost two. The confirmation box also ignores the Escape key, and keyboard users end up at the top of the page after closing it.
+## Goal
+Repair `bookings.js`. The HTML is correct.
+## Requirements
+- Cancel buttons open the box with `showModal()` and it asks `Cancel Lake Cabin?`, with the name of that booking.
+- `Cancel booking` removes that booking only, however many times the box was opened or closed before.
+- `Keep it`, the Escape key and a click on the dark area outside the box all close it and change nothing. A click inside the box does not close it.
+- When the box opens, `Keep it` has the focus, because it is the safe choice.
+- After closing without cancelling, focus returns to the button that opened the box. After cancelling, it goes to the Cancel button of the next booking, or of the last one when there is no next. With no bookings left, it goes to `#empty`, which is shown then.
+- `#count` always tells the number of bookings, such as `1 booking` or `2 bookings`.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Your bookings</title>
+  <style>
+    body { max-width: 480px; margin: 24px auto; padding: 0 16px; font-family: system-ui, sans-serif; }
+    li { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #ccc; }
+    ul { padding: 0; }
+    button { padding: 6px 12px; font: inherit; }
+    dialog { padding: 0; border: 1px solid #888; border-radius: 8px; }
+    dialog::backdrop { background: rgb(0 0 0 / 50%); }
+    .inside { padding: 24px; }
+  </style>
+</head>
+<body>
+  <h1>Your bookings</h1>
+  <p id="count">3 bookings</p>
+  <ul id="bookings">
+    <li><span>Lake Cabin</span><button type="button">Cancel</button></li>
+    <li><span>Hill Cabin</span><button type="button">Cancel</button></li>
+    <li><span>River Cabin</span><button type="button">Cancel</button></li>
+  </ul>
+  <p id="empty" tabindex="-1" hidden>You have no bookings.</p>
+  <dialog id="box" aria-labelledby="question">
+    <div class="inside">
+      <h2 id="question"></h2>
+      <button type="button" id="yes">Cancel booking</button>
+      <button type="button" id="no">Keep it</button>
+    </div>
+  </dialog>
+  <script src="bookings.js"></script>
+</body>
+</html>
+@@file bookings.js
+const box = document.getElementById('box');
+const list = document.getElementById('bookings');
+
+list.querySelectorAll('button').forEach(button => {
+  button.addEventListener('click', () => {
+    const row = button.parentElement;
+    document.getElementById('question').textContent = 'Cancel booking?';
+    box.show();
+    document.getElementById('yes').addEventListener('click', () => {
+      row.remove();
+      box.close();
+      document.getElementById('count').textContent = list.children.length + ' bookings';
+    });
+  });
+});
+
+document.getElementById('no').addEventListener('click', () => box.close());
+box.addEventListener('click', () => box.close());
+@@tests
+const names=()=>$$('#bookings li span').map(s=>s.textContent),buttons=()=>$$('#bookings button'),id=x=>document.getElementById(x),count=()=>id('count').textContent.trim();
+const settle=()=>new Promise(r=>setTimeout(r,30)),open=async i=>{buttons()[i].click();await settle();assert.ok(id('box').open,'the box did not open');};
+const press=async el=>{el.click();await settle();},focus=(el,what)=>assert.equal(document.activeElement,el,`${what}: focus is on ${document.activeElement?.outerHTML.slice(0,60)}`);
+const outside=async()=>{const r=id('box').getBoundingClientRect(),o={bubbles:true,cancelable:true,clientX:Math.max(1,r.left-5),clientY:Math.max(1,r.top-5)};for(const t of ['pointerdown','mousedown','pointerup','mouseup','click'])id('box').dispatchEvent(new MouseEvent(t,o));await settle();};
+check('The box names the booking and starts on the safe choice',async()=>{await open(1);assert.equal(id('question').textContent.trim(),'Cancel Hill Cabin?');assert.ok(id('box').matches(':modal'),'the page behind the box can still be used');focus(id('no'),'After opening');await press(id('no'));assert.ok(!id('box').open);focus(buttons()[1],'After Keep it');});
+check('A click inside stays, a click outside closes',async()=>{await open(0);await press($('#box .inside'));assert.ok(id('box').open,'a click inside closed the box');await press(id('question'));assert.ok(id('box').open,'a click on the question closed the box');await outside();assert.ok(!id('box').open,'a click outside did not close the box');focus(buttons()[0],'After a click outside');assert.equal(names().length,3);});
+check('Escape closes and changes nothing',async()=>{await open(2);const e=new Event('cancel',{cancelable:true});if(id('box').dispatchEvent(e))id('box').close();await settle();assert.ok(!id('box').open,'Escape was blocked');focus(buttons()[2],'After Escape');assert.equal(names().length,3);});
+check('Only the chosen booking is removed',async()=>{await open(1);await press(id('yes'));assert.deepEqual(names(),['Lake Cabin','River Cabin']);assert.ok(!id('box').open);assert.equal(count(),'2 bookings');focus(buttons()[1],'After cancelling the middle one');});
+check('Focus goes to the last booking when there is no next one',async()=>{await open(1);await press(id('yes'));assert.deepEqual(names(),['Lake Cabin']);assert.equal(count(),'1 booking');focus(buttons()[0],'After cancelling the last in the list');});
+check('The empty message appears at the end',async()=>{assert.ok(!visible(id('empty')));await open(0);await press(id('yes'));assert.equal(names().length,0);assert.equal(count(),'0 bookings');assert.ok(visible(id('empty')),'the empty message is hidden');focus(id('empty'),'After the last cancellation');});
+@@solution bookings.js
+const box = document.getElementById('box');
+const list = document.getElementById('bookings');
+const yes = document.getElementById('yes');
+const no = document.getElementById('no');
+const empty = document.getElementById('empty');
+let opener = null; // the button that opened the box
+
+list.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  opener = button;
+  const name = button.closest('li').querySelector('span').textContent;
+  document.getElementById('question').textContent = `Cancel ${name}?`;
+  box.showModal();
+  no.focus();
+});
+
+yes.addEventListener('click', () => {
+  const row = opener.closest('li'), near = row.nextElementSibling || row.previousElementSibling;
+  row.remove();
+  const left = list.children.length;
+  document.getElementById('count').textContent = left === 1 ? '1 booking' : `${left} bookings`;
+  empty.hidden = left > 0;
+  opener = near ? near.querySelector('button') : empty;
+  box.close();
+});
+
+no.addEventListener('click', () => box.close());
+
+// The box has no padding, so only a click outside has the dialog itself as its target.
+box.addEventListener('click', event => { if (event.target === box) box.close(); });
+
+// Runs for every way of closing, Escape included.
+box.addEventListener('close', () => opener.focus());
+@@lab station-search-box
+title: Station Search Box
+summary: Build a search box with suggestions that never shows an outdated answer.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Advanced
+type: Build
+industry: Transport
+minutes: 75
+skills: async JavaScript, combobox, keyboard support
+team: Metro Lines
+entry: index.html
+@@brief
+## Background
+On the Metro Lines page people type a station name and get suggestions from a slow service. Fast typists see suggestions for text they already deleted, because an early question is sometimes answered last.
+## Goal
+Complete `search.js`. The service is `window.findStations(text)`. It returns a promise for a list of names. The checks replace it with their own.
+## Requirements
+- Wait until 150 milliseconds have passed since the last `input` event, then ask once with the trimmed text. With fewer than 2 characters do not ask, and close the list at once.
+- Only the answer to the newest question may be shown. A late answer to an older one, or one that arrives after the text was cleared or a station was chosen, is ignored.
+- Show each name as `<li role="option">` in `#options`, in the order received. Give each option its own `id`. Names are text, never HTML.
+- `aria-expanded` on `#station` is `true` while the list is shown and `false` otherwise.
+- With no names, close the list and write `No stations found` in `#message`. If the service fails, write `Search is not available`. Clear the message when new text is typed.
+- Down and Up move through the options and wrap around. From no selection, Down picks the first and Up the last. The chosen option has `aria-selected="true"`, the others `false`, and `aria-activedescendant` on the input names it. The focus stays in the input.
+- Enter on a selected option, or a click on an option, puts the name in the input and closes the list, without asking again. Escape closes the list and keeps the text.
+- Whenever the list closes, remove `aria-activedescendant`.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Find a station</title>
+  <style>
+    body { max-width: 420px; margin: 24px auto; padding: 0 16px; font-family: system-ui, sans-serif; }
+    input { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 10px; font: inherit; }
+    ul { margin: 0; padding: 0; border: 1px solid #aaa; list-style: none; }
+    li { padding: 8px 10px; cursor: pointer; }
+    [aria-selected="true"] { background: #1c4f8c; color: white; }
+  </style>
+</head>
+<body>
+  <h1>Find a station</h1>
+  <label for="station">Station</label>
+  <input id="station" role="combobox" autocomplete="off" aria-autocomplete="list" aria-controls="options" aria-expanded="false">
+  <ul id="options" role="listbox" aria-label="Stations" hidden></ul>
+  <p id="message" role="status"></p>
+  <script src="service.js"></script>
+  <script src="search.js"></script>
+</body>
+</html>
+@@readonly service.js
+// A pretend service that is slow, and sometimes slower.
+window.findStations = async text => {
+  await new Promise(done => setTimeout(done, 100 + Math.random() * 600));
+  return ['Central', 'Central Market', 'Cedar Park', 'Museum', 'Old Mint', 'Park Street', 'Parkside', 'University']
+    .filter(name => name.toLowerCase().includes(text.toLowerCase()));
+};
+@@file search.js
+const input = document.getElementById('station');
+const list = document.getElementById('options');
+
+input.addEventListener('input', async () => {
+  // TODO: wait, ask, and show only the newest answer
+  const names = await window.findStations(input.value);
+  list.innerHTML = names.map(name => `<li>${name}</li>`).join('');
+  list.hidden = false;
+});
+@@tests
+const input=$('#station'),list=$('#options'),options=()=>$$('#options [role=option]'),names=()=>visible(list)?options().map(o=>o.textContent.trim()):[];
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),msg=()=>$('#message').textContent.trim();let asked=[];
+window.findStations=text=>new Promise((yes,no)=>asked.push({text,yes,no}));
+const type=v=>{input.value=v;input.dispatchEvent(new Event('input',{bubbles:true}));},key=k=>input.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+const reset=async()=>{type('');await wait(200);asked=[];input.focus();};
+const show=async(text,answer)=>{await reset();type(text);await wait(230);assert.equal(asked.length,1,`the service was asked ${asked.length} times, expected 1`);asked[0].yes(answer);await wait(20);};
+const closed=what=>{assert.ok(!visible(list),`${what}: the list is still shown`);assert.equal(input.getAttribute('aria-expanded'),'false');assert.ok(!input.hasAttribute('aria-activedescendant'),`${what}: aria-activedescendant is still set`);};
+const chosen=()=>{const s=options().filter(o=>o.getAttribute('aria-selected')==='true');assert.ok(s.length<2,'several options are selected');assert.equal(input.getAttribute('aria-activedescendant')||null,s[0]?s[0].id:null,'aria-activedescendant does not name the selected option');return s[0]?.textContent.trim();};
+check('Fast typing asks once, with trimmed text',async()=>{await reset();for(const t of ['pa','par',' park ']){type(t);await wait(60);}assert.equal(asked.length,0,'it asked before the pause');await wait(180);assert.deepEqual(asked.map(a=>a.text),['park']);});
+check('Suggestions are shown as text options',async()=>{await show('pa',['Park Street','<b>Parkside</b>']);assert.deepEqual(names(),['Park Street','<b>Parkside</b>']);assert.equal(input.getAttribute('aria-expanded'),'true');const ids=options().map(o=>o.id);assert.ok(ids.every(Boolean)&&new Set(ids).size===2,'the options need their own ids');assert.equal(chosen(),undefined);});
+check('An older answer never replaces a newer one',async()=>{await reset();type('pa');await wait(220);type('mu');await wait(220);assert.equal(asked.length,2);asked[1].yes(['Museum']);await wait(20);asked[0].yes(['Parkside']);await wait(20);assert.deepEqual(names(),['Museum']);await reset();type('pa');await wait(220);type('mu');asked[0].yes(['Parkside']);await wait(20);assert.ok(!names().includes('Parkside'),'the answer to old text was shown while new text was waiting');});
+check('Short text closes at once and ignores late answers',async()=>{await show('ce',['Central']);type('c');closed('One character');await wait(200);assert.equal(asked.length,1,'it asked for one character');await reset();type('ce');await wait(220);type('');asked[0].yes(['Central']);await wait(20);closed('After clearing');});
+check('Arrow keys move and wrap',async()=>{await show('ce',['A1','B2','C3']);key('ArrowUp');assert.equal(chosen(),'C3');key('ArrowDown');assert.equal(chosen(),'A1');key('ArrowDown');assert.equal(chosen(),'B2');key('ArrowUp');key('ArrowUp');assert.equal(chosen(),'C3');assert.deepEqual(options().map(o=>o.getAttribute('aria-selected')),['false','false','true']);assert.equal(document.activeElement,input,'the focus left the input');});
+check('Enter chooses without asking again',async()=>{await show('ce',['Central','Cedar Park']);key('ArrowDown');key('ArrowDown');key('Enter');assert.equal(input.value,'Cedar Park');closed('After Enter');await wait(220);assert.equal(asked.length,1,'it asked again');});
+check('A click chooses the option',async()=>{await show('ce',['Central','Cedar Park']);const o=options()[0];o.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));o.click();assert.equal(input.value,'Central');closed('After a click');});
+check('Escape closes, keeps the text and drops a running question',async()=>{await show('ce',['Central']);key('ArrowDown');key('Escape');assert.equal(input.value,'ce');closed('After Escape');await reset();type('ce');await wait(220);key('Escape');asked[0].yes(['Central']);await wait(20);closed('After Escape during a question');});
+check('Empty answers and failures are explained',async()=>{await show('zz',[]);assert.equal(msg(),'No stations found');closed('No names');type('zzz');assert.equal(msg(),'','the message did not clear');await wait(220);asked[1].no(Error('down'));await wait(20);assert.equal(msg(),'Search is not available');closed('After a failure');});
+check('A failure of an older question is ignored',async()=>{await reset();type('pa');await wait(220);type('mu');await wait(220);asked[0].no(Error('down'));asked[1].yes(['Museum']);await wait(20);assert.equal(msg(),'');assert.deepEqual(names(),['Museum']);});
+@@solution search.js
+const input = document.getElementById('station');
+const list = document.getElementById('options');
+const message = document.getElementById('message');
+let question = 0;   // goes up whenever earlier answers stop being welcome
+let timer;
+let selected = -1;
+
+function select(index) {
+  selected = index;
+  [...list.children].forEach((option, i) => option.setAttribute('aria-selected', String(i === index)));
+  if (index < 0) input.removeAttribute('aria-activedescendant');
+  else input.setAttribute('aria-activedescendant', list.children[index].id);
+}
+
+function show(names) {
+  list.replaceChildren(...names.map((name, i) => {
+    const option = document.createElement('li');
+    option.id = 'option-' + i;
+    option.setAttribute('role', 'option');
+    option.textContent = name;
+    return option;
+  }));
+  list.hidden = !names.length;
+  input.setAttribute('aria-expanded', String(names.length > 0));
+  select(-1);
+}
+
+function stop() {
+  clearTimeout(timer);
+  question++;
+}
+
+function choose(option) {
+  input.value = option.textContent;
+  stop();
+  show([]);
+}
+
+async function ask(text) {
+  const mine = question;
+  let names = [], note = '';
+  try {
+    names = await window.findStations(text);
+    if (!names.length) note = 'No stations found';
+  } catch {
+    note = 'Search is not available';
+  }
+  if (mine !== question) return;
+  show(names);
+  message.textContent = note;
+}
+
+input.addEventListener('input', () => {
+  stop();
+  message.textContent = '';
+  const text = input.value.trim();
+  if (text.length < 2) show([]);
+  else timer = setTimeout(ask, 150, text);
+});
+
+input.addEventListener('keydown', event => {
+  const count = list.children.length;
+  if (event.key === 'Escape') {
+    stop();
+    show([]);
+  } else if (event.key === 'ArrowDown' && count) {
+    event.preventDefault();
+    select((selected + 1) % count);
+  } else if (event.key === 'ArrowUp' && count) {
+    event.preventDefault();
+    select(selected <= 0 ? count - 1 : selected - 1);
+  } else if (event.key === 'Enter' && selected >= 0) {
+    event.preventDefault();
+    choose(list.children[selected]);
+  }
+});
+
+// Keeps the focus in the input when an option is clicked.
+list.addEventListener('mousedown', event => event.preventDefault());
+list.addEventListener('click', event => {
+  const option = event.target.closest('[role=option]');
+  if (option) choose(option);
+});
+@@lab repair-shop-task-board
+title: Repair Shop Task Board
+summary: Build a task board with limits, undo and redo that works without a mouse.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Advanced
+type: Build
+industry: Repairs
+minutes: 80
+skills: state, undo and redo, rendering
+team: Bright Spark Electronics
+entry: index.html
+@@brief
+## Background
+Bright Spark Electronics tracks repairs on a wall of sticky notes. Notes fall off, and nobody can take back a mistake. The shop wants a small board on screen that the mechanics can also use with a keyboard.
+## Goal
+Complete `board.js`. Keep the whole board in one state and draw the page from it.
+## Requirements
+- The columns are `waiting`, `working` and `finished`. Each `<ul>` has the matching `data-column`. Every task is an `<li>` with its text in a `<span>`, a button `Back` and a button `Next`.
+- The form adds a task at the bottom of `waiting`, with trimmed text, then clears the input. Empty text adds nothing.
+- `Next` and `Back` move a task to the bottom of the neighbouring column. `Back` is disabled in `waiting` and `Next` in `finished`.
+- At most 2 tasks may be in `working`. A move into a full column changes nothing and writes `Finish something first` in `#message`. Any change that works clears the message.
+- After a move, the focus is on the same button of the moved task, or on its other button when that one is disabled.
+- `#undo` takes back the last change, and `#redo` repeats it. Both go back as far as the start. They are disabled when there is nothing to do. A new change after an undo empties the redo steps. A refused move or an empty text is not a change.
+- Each heading holds a `<b>` with the number of tasks in its column.
+- Two tasks may have the same text, and text is never read as HTML.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Repairs</title>
+  <style>
+    body { margin: 24px; font-family: system-ui, sans-serif; }
+    .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+    section { padding: 12px; background: #eef1f4; border-radius: 8px; }
+    h2 { margin: 0 0 8px; font-size: 1rem; }
+    ul { min-height: 40px; margin: 0; padding: 0; list-style: none; }
+    li { margin-bottom: 8px; padding: 8px; background: white; border: 1px solid #c5ccd3; border-radius: 6px; }
+    li span { display: block; margin-bottom: 6px; overflow-wrap: anywhere; }
+    button, input { padding: 5px 10px; font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>Repairs</h1>
+  <form id="add"><label>New task <input id="text"></label> <button>Add</button></form>
+  <p><button type="button" id="undo" disabled>Undo</button> <button type="button" id="redo" disabled>Redo</button></p>
+  <p id="message" role="status"></p>
+  <div class="board">
+    <section><h2>Waiting <b>0</b></h2><ul data-column="waiting"></ul></section>
+    <section><h2>Working <b>0</b></h2><ul data-column="working"></ul></section>
+    <section><h2>Finished <b>0</b></h2><ul data-column="finished"></ul></section>
+  </div>
+  <script src="board.js"></script>
+</body>
+</html>
+@@file board.js
+const columns = ['waiting', 'working', 'finished'];
+let tasks = []; // for example {id: 1, text: 'Radio', column: 'waiting'}
+
+// TODO: draw the board, then add moves, undo and redo
+document.getElementById('add').addEventListener('submit', event => {
+  event.preventDefault();
+});
+@@tests
+const C=['waiting','working','finished'],items=c=>[...$(`[data-column=${c}]`).children],texts=c=>items(c).map(l=>l.querySelector('span').textContent),all=()=>C.map(texts);
+const add=t=>{$('#text').value=t;$('#add button').click();},btn=(c,i,name)=>{const l=items(c)[i];assert.ok(l,`there is no task ${i+1} in ${c}`);return [...l.querySelectorAll('button')].find(b=>b.textContent.trim()===name);};
+const move=(c,i,name)=>{const b=btn(c,i,name);b.focus();b.click();},undo=()=>$('#undo').click(),redo=()=>$('#redo').click(),msg=()=>$('#message').textContent.trim();
+const clear=()=>{let n=0;while(!$('#undo').disabled&&n++<200)undo();assert.deepEqual(all(),[[],[],[]],'undo did not go back to the start');};
+check('Tasks are added at the bottom as text',()=>{add('  Radio ');add('<i>Fan</i>');add('   ');assert.deepEqual(all(),[['Radio','<i>Fan</i>'],[],[]]);assert.equal($('#text').value.trim(),'');assert.deepEqual($$('h2 b').map(b=>b.textContent),['2','0','0']);});
+check('Undo and redo go all the way',()=>{undo();assert.deepEqual(texts('waiting'),['Radio'],'the empty text counted as a change');undo();assert.deepEqual(all(),[[],[],[]]);assert.ok($('#undo').disabled,'Undo is still enabled');redo();redo();assert.deepEqual(texts('waiting'),['Radio','<i>Fan</i>']);assert.ok($('#redo').disabled,'Redo is still enabled');});
+check('Next and Back move to the bottom of the neighbour',()=>{clear();for(const t of ['A','B','C'])add(t);move('waiting',1,'Next');move('waiting',0,'Next');assert.deepEqual(all(),[['C'],['B','A'],[]]);move('working',0,'Back');assert.deepEqual(all(),[['C','B'],['A'],[]]);move('working',0,'Next');assert.deepEqual(all(),[['C','B'],[],['A']]);assert.deepEqual($$('h2 b').map(b=>b.textContent),['2','0','1']);});
+check('Buttons at the ends are disabled',()=>{clear();add('A');add('B');move('waiting',0,'Next');assert.deepEqual([btn('waiting',0,'Back').disabled,btn('waiting',0,'Next').disabled,btn('working',0,'Back').disabled,btn('working',0,'Next').disabled],[true,false,false,false]);move('working',0,'Next');assert.deepEqual([btn('finished',0,'Back').disabled,btn('finished',0,'Next').disabled],[false,true]);});
+check('Focus follows the moved task',()=>{clear();for(const t of ['A','B'])add(t);move('waiting',0,'Next');assert.equal(document.activeElement,btn('working',0,'Next'),'focus is not on Next of the moved task');move('working',0,'Next');assert.equal(document.activeElement,btn('finished',0,'Back'),'focus is not on the button that still works');});
+check('A full column refuses a move from both sides',()=>{clear();for(const t of ['A','B','C','D'])add(t);move('waiting',0,'Next');move('working',0,'Next');move('waiting',0,'Next');move('waiting',0,'Next');const before=all();move('waiting',0,'Next');assert.deepEqual(all(),before);assert.equal(msg(),'Finish something first');move('finished',0,'Back');assert.deepEqual(all(),before);undo();assert.deepEqual(all(),[['C','D'],['B'],['A']],'the refused move counted as a change');assert.equal(msg(),'','the message did not clear');});
+check('A refused move keeps the redo steps, a new change empties them',()=>{clear();for(const t of ['A','B','C','D'])add(t);move('waiting',0,'Next');move('waiting',0,'Next');add('E');undo();move('waiting',0,'Next');assert.ok(!$('#redo').disabled,'a refused move emptied redo');redo();assert.deepEqual(texts('waiting'),['C','D','E']);undo();move('working',0,'Next');assert.ok($('#redo').disabled,'redo was kept after a new change');});
+check('Undo restores the exact order',()=>{clear();for(const t of ['A','B','C'])add(t);move('waiting',0,'Next');move('working',0,'Back');assert.deepEqual(texts('waiting'),['B','C','A']);undo();undo();assert.deepEqual(texts('waiting'),['A','B','C']);redo();redo();assert.deepEqual(texts('waiting'),['B','C','A']);});
+check('Tasks with the same text stay separate',()=>{clear();for(const t of ['Same','Same','Same'])add(t);move('waiting',1,'Next');assert.deepEqual(all(),[['Same','Same'],['Same'],[]]);move('working',0,'Next');assert.deepEqual(all(),[['Same','Same'],[],['Same']]);});
+@@solution board.js
+const columns = ['waiting', 'working', 'finished'];
+const LIMIT = 2;
+const byId = id => document.getElementById(id);
+let tasks = [];             // never changed in place, so old lists can be kept for undo
+let past = [], future = [];
+let nextId = 1;
+
+function button(task, label, step) {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.textContent = label;
+  element.disabled = !columns[columns.indexOf(task.column) + step];
+  element.addEventListener('click', () => move(task, step));
+  return element;
+}
+
+function draw() {
+  for (const column of columns) {
+    const list = document.querySelector(`[data-column=${column}]`);
+    const here = tasks.filter(task => task.column === column);
+    list.replaceChildren(...here.map(task => {
+      const item = document.createElement('li'), text = document.createElement('span');
+      item.dataset.id = task.id;
+      text.textContent = task.text;
+      item.append(text, button(task, 'Back', -1), button(task, 'Next', 1));
+      return item;
+    }));
+    list.parentElement.querySelector('b').textContent = here.length;
+  }
+  byId('undo').disabled = !past.length;
+  byId('redo').disabled = !future.length;
+  byId('message').textContent = '';
+}
+
+function change(next) {
+  past.push(tasks);
+  future = [];
+  tasks = next;
+  draw();
+}
+
+function move(task, step) {
+  const column = columns[columns.indexOf(task.column) + step];
+  if (column === 'working' && tasks.filter(other => other.column === column).length >= LIMIT) {
+    byId('message').textContent = 'Finish something first';
+    return;
+  }
+  // Taking the task out and adding it at the end puts it at the bottom of its column.
+  change([...tasks.filter(other => other.id !== task.id), {...task, column}]);
+  const [back, forward] = document.querySelectorAll(`li[data-id="${task.id}"] button`);
+  const [same, other] = step > 0 ? [forward, back] : [back, forward];
+  (same.disabled ? other : same).focus();
+}
+
+function travel(from, to) {
+  if (!from.length) return;
+  to.push(tasks);
+  tasks = from.pop();
+  draw();
+}
+
+byId('undo').addEventListener('click', () => travel(past, future));
+byId('redo').addEventListener('click', () => travel(future, past));
+byId('add').addEventListener('submit', event => {
+  event.preventDefault();
+  const text = byId('text').value.trim();
+  byId('text').value = '';
+  if (text) change([...tasks, {id: nextId++, text, column: 'waiting'}]);
+});
+draw();

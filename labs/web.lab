@@ -1,0 +1,652 @@
+@@lab room-booking-api
+title: Meeting Room Booking API
+summary: Build a small HTTP API that never lets two teams book the same room.
+track: Full stack
+language: JavaScript
+runtime: node
+difficulty: Intermediate
+type: Build
+industry: Workplace
+minutes: 70
+skills: Node.js, HTTP, validation
+team: Openfloor Offices
+entry: main.mjs
+@@brief
+## Background
+Openfloor Offices books rooms on a whiteboard. Two teams regularly turn up for the same room. They want a small API that the reception screen can call. It uses Node.js alone, with nothing to install.
+## Goal
+Complete `api.mjs`. `main.mjs` starts the API on a free port and tries a few requests.
+## Requirements
+- `createApi()` returns a Node.js HTTP server that is not listening yet. Each server has its own empty list of bookings. Every reply is JSON.
+- `POST /bookings` takes `room`, `team`, `start` and `end`. Times are whole minutes after midnight, from 0 to 1440. Reply 201 with the booking and a new `id`. Ids count up from 1.
+- Reply 400 with an `error` text when the JSON is broken, `room` or `team` is not a string with visible characters, a time is not a whole number in range, or `end` is not after `start`.
+- Reply 409 when the room is already booked for any part of that time. One booking may start exactly when another ends.
+- `GET /bookings` lists bookings sorted by start, then id. `GET /bookings?room=Oak` limits the list to one room.
+- `DELETE /bookings/1` replies 200 with the removed booking, or 404 when there is none.
+- Any other path replies 404. A known path with the wrong method replies 405.
+@@file main.mjs
+import {createApi} from './api.mjs';
+
+const server = createApi();
+server.listen(0, '127.0.0.1', async () => {
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = data => fetch(base + '/bookings', {method: 'POST', body: JSON.stringify(data)});
+  for (const booking of [
+    {room: 'Oak', team: 'Design', start: 540, end: 600},
+    {room: 'Oak', team: 'Sales', start: 570, end: 630},
+    {room: 'Oak', team: 'Sales', start: 600, end: 630},
+  ]) {
+    const reply = await post(booking);
+    console.log(reply.status, await reply.text());
+  }
+  console.log(await (await fetch(base + '/bookings?room=Oak')).text());
+  server.close();
+});
+@@file api.mjs
+import http from 'node:http';
+
+export function createApi() {
+  // TODO: keep the bookings here and answer each request
+  return http.createServer((req, res) => {
+    res.writeHead(501, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: 'Not built yet'}));
+  });
+}
+@@tests
+const {createApi}=await import('./api.mjs');
+const good={room:'Oak',team:'Design',start:540,end:600};
+async function api(work){const s=createApi();await new Promise(r=>s.listen(0,'127.0.0.1',r));const call=async(method,path,data)=>{const r=await fetch(`http://127.0.0.1:${s.address().port}${path}`,{method,body:data===undefined?undefined:typeof data==='string'?data:JSON.stringify(data)});const t=await r.text();let body;try{body=JSON.parse(t);}catch{throw Error(`${method} ${path} did not reply with JSON`);}return {status:r.status,body};};try{await work(call);}finally{s.close();s.closeAllConnections?.();}}
+const is=(r,status,what)=>assert.equal(r.status,status,`${what} replied ${r.status}, expected ${status}`);
+check('A booking is created with ids from 1',()=>api(async c=>{const a=await c('POST','/bookings',good);is(a,201,'The booking');assert.deepEqual({...a.body},{...good,id:1});const b=await c('POST','/bookings',{...good,room:'Elm'});is(b,201,'A second room');assert.equal(b.body.id,2);}));
+check('Overlaps are refused, touching times are fine',()=>api(async c=>{is(await c('POST','/bookings',good),201,'The booking');for(const [start,end] of [[540,600],[500,541],[599,700],[550,560],[500,700]])is(await c('POST','/bookings',{...good,start,end}),409,`${start} to ${end}`);is(await c('POST','/bookings',{...good,start:600,end:660}),201,'600 to 660');is(await c('POST','/bookings',{...good,start:480,end:540}),201,'480 to 540');}));
+check('Bad bookings reply 400 with an error',()=>api(async c=>{for(const d of ['{oops','[]','null',{...good,room:'  '},{...good,team:7},{...good,start:'540'},{...good,start:1.5},{...good,start:-1},{...good,end:1441},{...good,end:540}]){const r=await c('POST','/bookings',d);is(r,400,JSON.stringify(d));assert.equal(typeof r.body.error,'string');}assert.deepEqual((await c('GET','/bookings')).body,[]);}));
+check('The list is sorted and can be limited to a room',()=>api(async c=>{for(const [room,start] of [['Oak',700],['Elm',100],['Oak & Ash',100],['Oak',50]])is(await c('POST','/bookings',{...good,room,start,end:start+10}),201,'A booking');assert.deepEqual((await c('GET','/bookings')).body.map(b=>b.id),[4,2,3,1]);assert.deepEqual((await c('GET','/bookings?room=Oak')).body.map(b=>b.id),[4,1]);assert.deepEqual((await c('GET','/bookings?room=Oak%20%26%20Ash')).body.map(b=>b.id),[3]);}));
+check('Deleting frees the room and does not reuse ids',()=>api(async c=>{await c('POST','/bookings',good);const d=await c('DELETE','/bookings/1');is(d,200,'The delete');assert.equal(d.body.id,1);is(await c('DELETE','/bookings/1'),404,'A second delete');const again=await c('POST','/bookings',good);is(again,201,'Booking again');assert.equal(again.body.id,2);}));
+check('Unknown paths reply 404 and wrong methods 405',()=>api(async c=>{is(await c('GET','/rooms'),404,'GET /rooms');is(await c('PUT','/bookings',{}),405,'PUT /bookings');is(await c('GET','/bookings/1'),405,'GET /bookings/1');}));
+check('Two servers do not share bookings',()=>api(async one=>{is(await one('POST','/bookings',good),201,'The booking');await api(async two=>is(await two('POST','/bookings',good),201,'The other server'));}));
+@@solution api.mjs
+import http from 'node:http';
+
+const fail = (status, message) => Object.assign(new Error(message), {status});
+
+async function readBooking(req) {
+  let text = '', data;
+  for await (const chunk of req) text += chunk;
+  try { data = JSON.parse(text); } catch { throw fail(400, 'The body must be JSON'); }
+  if (!data || typeof data !== 'object') throw fail(400, 'The body must be a JSON object');
+  const {room, team, start, end} = data;
+  for (const [name, value] of Object.entries({room, team}))
+    if (typeof value !== 'string' || !value.trim()) throw fail(400, `${name} is required`);
+  for (const [name, value] of Object.entries({start, end}))
+    if (!Number.isInteger(value) || value < 0 || value > 1440) throw fail(400, `${name} must be whole minutes from 0 to 1440`);
+  if (end <= start) throw fail(400, 'end must be after start');
+  return {room, team, start, end};
+}
+
+export function createApi() {
+  let bookings = [], nextId = 1;
+
+  async function answer(req) {
+    const url = new URL(req.url, 'http://localhost');
+    const one = url.pathname.match(/^\/bookings\/(\d+)$/);
+    if (url.pathname === '/bookings') {
+      if (req.method === 'GET') {
+        const room = url.searchParams.get('room');
+        return [200, bookings.filter(b => room === null || b.room === room).sort((a, b) => a.start - b.start || a.id - b.id)];
+      }
+      if (req.method === 'POST') {
+        const wanted = await readBooking(req);
+        if (bookings.some(b => b.room === wanted.room && b.start < wanted.end && wanted.start < b.end)) throw fail(409, 'The room is already booked then');
+        const booking = {id: nextId++, ...wanted};
+        bookings.push(booking);
+        return [201, booking];
+      }
+      throw fail(405, 'Method not allowed');
+    }
+    if (one) {
+      if (req.method !== 'DELETE') throw fail(405, 'Method not allowed');
+      const booking = bookings.find(b => b.id === Number(one[1]));
+      if (!booking) throw fail(404, 'Booking not found');
+      bookings = bookings.filter(b => b !== booking);
+      return [200, booking];
+    }
+    throw fail(404, 'Not found');
+  }
+
+  return http.createServer(async (req, res) => {
+    let status, body;
+    try { [status, body] = await answer(req); }
+    catch (error) { status = error.status || 500; body = {error: error.status ? error.message : 'Something went wrong'}; }
+    res.writeHead(status, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify(body));
+  });
+}
+@@lab donor-list-import
+title: Donor List Import Repair
+summary: Fix a CSV reader that breaks on commas, quotes and line endings.
+track: Back end
+language: JavaScript
+runtime: node
+difficulty: Beginner
+type: Repair
+industry: Charity
+minutes: 40
+skills: Node.js, parsing, debugging
+team: Second Harvest Appeal
+entry: main.mjs
+@@brief
+## Background
+Second Harvest Appeal imports its donor list from a spreadsheet. The importer splits each line at every comma, so `"Rao, Meera"` becomes two columns and her donation lands in the wrong field.
+## Goal
+Repair `csv.mjs` so the sample file loads correctly.
+## Requirements
+- `parseCsv(text)` returns a list of objects that use the first row as keys. All values are strings.
+- A field in double quotes may contain commas and line breaks. Two double quotes inside it mean one.
+- Spaces are kept as they are.
+- Accept Windows and Unix line endings, a byte order mark at the start, and a file with or without a last line break. Skip lines that are completely empty.
+- A row with too many or too few fields throws an error whose message contains `row` and the row number. The header is row 1 and skipped empty lines are not counted.
+- A quoted field that never closes throws an error whose message contains `quote`.
+@@file main.mjs
+import {readFileSync} from 'node:fs';
+import {parseCsv} from './csv.mjs';
+
+const donors = parseCsv(readFileSync('donors.csv', 'utf8'));
+console.table(donors);
+console.log('Total:', donors.reduce((sum, donor) => sum + Number(donor.amount), 0));
+@@file csv.mjs
+export function parseCsv(text) {
+  const [header, ...lines] = text.split('\n');
+  const keys = header.split(',');
+  return lines.map(line => {
+    const values = line.split(',');
+    return Object.fromEntries(keys.map((key, i) => [key, values[i]]));
+  });
+}
+@@readonly donors.csv
+name,amount,note
+"Rao, Meera",500,Monthly
+Tom Bell,120,"Said ""keep it up"""
+"Iyer, Dev",75,"Call back
+after June"
+@@tests
+import {readFileSync} from 'node:fs';
+const {parseCsv}=await import('./csv.mjs');
+const eq=(text,want)=>assert.deepEqual(parseCsv(text),want);
+check('The sample donors load',()=>eq(readFileSync('donors.csv','utf8'),[{name:'Rao, Meera',amount:'500',note:'Monthly'},{name:'Tom Bell',amount:'120',note:'Said "keep it up"'},{name:'Iyer, Dev',amount:'75',note:'Call back\nafter June'}]));
+check('Windows line endings and a byte order mark are accepted',()=>eq('\ufeffa,b\r\n1,2\r\n3,4\r\n',[{a:'1',b:'2'},{a:'3',b:'4'}]));
+check('Empty fields, empty quotes and spaces are kept',()=>eq('a,b,c\n,"", x ',[{a:'',b:'',c:' x '}]));
+check('Empty lines are skipped',()=>eq('a,b\n\n1,2\n\n',[{a:'1',b:'2'}]));
+check('Rows of the wrong length name the row',()=>{assert.throws(()=>parseCsv('a,b\n1,2\n\n3'),/row.*3/i);assert.throws(()=>parseCsv('a,b\n1,2,3'),/row.*2/i);});
+check('An open quote is reported',()=>assert.throws(()=>parseCsv('a\n"oops'),/quote/i));
+check('A header with no rows gives an empty list',()=>eq('a,b\n',[]));
+@@solution csv.mjs
+function readRows(text) {
+  const rows = [];
+  let row = [], field = '', quoted = false, touched = false;
+  const endField = () => { row.push(field); field = ''; };
+  const endRow = () => {
+    if (touched) { endField(); rows.push(row); }
+    row = []; field = ''; touched = false;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') field += c;
+      else if (text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"' && field === '') { quoted = true; touched = true; }
+    else if (c === ',') { endField(); touched = true; }
+    else if (c === '\n') endRow();
+    else if (c === '\r' && text[i + 1] === '\n') continue;
+    else { field += c; touched = true; }
+  }
+  if (quoted) throw new Error('A quote was opened but never closed');
+  endRow();
+  return rows;
+}
+
+export function parseCsv(text) {
+  const [keys = [], ...rows] = readRows(text.replace(/^\ufeff/, ''));
+  return rows.map((values, i) => {
+    if (values.length !== keys.length) throw new Error(`row ${i + 2} has ${values.length} fields, expected ${keys.length}`);
+    return Object.fromEntries(keys.map((key, k) => [key, values[k]]));
+  });
+}
+@@lab photo-job-queue
+title: Photo Processing Job Queue
+summary: Build a queue with limited workers, retries and a clean shutdown.
+track: Back end
+language: JavaScript
+runtime: node
+difficulty: Advanced
+type: Build
+industry: Media
+minutes: 85
+skills: async JavaScript, concurrency, retries
+team: Shutterbox
+entry: main.mjs
+@@brief
+## Background
+Shutterbox makes thumbnails when customers upload photos. It starts every job at once, so a big album uses all the memory. A single network error loses the photo.
+## Goal
+Complete the `Queue` class in `queue.mjs`.
+## Requirements
+- `new Queue({workers = 2, retries = 0, delay = 0})` runs at most `workers` jobs at a time.
+- `add(job, {priority = 0})` takes a function and returns a promise for its result. A higher priority starts first. Equal priorities start in the order they were added. A free worker starts a job straight away.
+- A job that throws or rejects is tried again up to `retries` more times. Wait `delay` milliseconds before the first retry and twice as long before each one after that. The waiting job does not hold a worker.
+- When the last try fails, the promise rejects with that last error. Other jobs carry on.
+- The job function is called with the try number, starting at 1.
+- `idle()` resolves when nothing is running, waiting or due for a retry. It resolves at once on an empty queue.
+- `close()` refuses new jobs, lets everything already added finish, and resolves when the queue is idle. After it, `add` rejects with an error whose message contains `closed`.
+@@file main.mjs
+import {Queue} from './queue.mjs';
+
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+const queue = new Queue({workers: 2, retries: 2, delay: 20});
+const started = Date.now();
+const photo = (name, failures = 0) => async attempt => {
+  console.log(`${String(Date.now() - started).padStart(4)} ms  ${name}, try ${attempt}`);
+  await sleep(40);
+  if (attempt <= failures) throw new Error(name + ' failed');
+  return name + ' done';
+};
+const results = await Promise.allSettled([
+  queue.add(photo('beach')), queue.add(photo('sunset', 1)), queue.add(photo('blurry', 9)), queue.add(photo('cover'), {priority: 5}),
+]);
+console.log(results.map(r => r.value || r.reason.message));
+await queue.close();
+@@file queue.mjs
+export class Queue {
+  constructor({workers = 2, retries = 0, delay = 0} = {}) {
+    this.workers = workers;
+    this.retries = retries;
+    this.delay = delay;
+  }
+
+  add(job, {priority = 0} = {}) {
+    // TODO: limit the workers, retry failures and respect priority
+    return job(1);
+  }
+
+  async idle() {
+    // TODO
+  }
+
+  async close() {
+    // TODO
+  }
+}
+@@tests
+const {Queue}=await import('./queue.mjs');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+check('No more than the allowed workers run at once',async()=>{const q=new Queue({workers:3});let now=0,top=0;const r=await Promise.all(Array.from({length:10},(_,i)=>q.add(async()=>{top=Math.max(top,++now);await sleep(5);now--;return i;})));assert.deepEqual(r,[0,1,2,3,4,5,6,7,8,9]);assert.equal(top,3,`${top} jobs ran at once, expected 3`);});
+check('Priority first, then the order added',async()=>{const q=new Queue({workers:1}),log=[];const job=n=>()=>{log.push(n);return sleep(1);};await Promise.all([q.add(job('first')),q.add(job('low'),{priority:-1}),q.add(job('a')),q.add(job('high'),{priority:9}),q.add(job('b'))]);assert.deepEqual(log,['first','high','a','b','low']);});
+check('Failures are retried and the try number is passed',async()=>{const q=new Queue({retries:2}),tries=[];const r=await q.add(async n=>{tries.push(n);if(n<3)throw Error('x');return 'ok';});assert.equal(r,'ok');assert.deepEqual(tries,[1,2,3]);});
+check('The last error is the one reported, even from a plain throw',async()=>{const q=new Queue({retries:1});await assert.rejects(q.add(n=>{throw Error('try '+n);}),/try 2/);assert.equal(await q.add(()=>'next'),'next');});
+check('Retry delays double',async()=>{const q=new Queue({retries:2,delay:40}),at=[];await q.add(()=>{at.push(performance.now());throw Error('x');}).catch(()=>{});const [a,b]=[at[1]-at[0],at[2]-at[1]];assert.equal(at.length,3);assert.ok(a>=35&&a<115,`the first wait was ${a.toFixed(0)} ms, expected about 40`);assert.ok(b>=75&&b<230&&b>a,`the second wait was ${b.toFixed(0)} ms, expected about 80`);});
+check('A job waiting to retry does not hold a worker',async()=>{const q=new Queue({workers:1,retries:1,delay:60}),log=[];await Promise.all([q.add(n=>{log.push('bad'+n);if(n===1)throw Error('x');}),q.add(()=>{log.push('good');})]);assert.deepEqual(log,['bad1','good','bad2']);});
+check('idle() waits for running, waiting and retrying jobs',async()=>{const q=new Queue({workers:1,retries:1,delay:20});await q.idle();let done=0;q.add(async n=>{await sleep(5);if(n===1)throw Error('x');done++;});q.add(async()=>{await sleep(5);done++;});await q.idle();assert.equal(done,2,`${done} of 2 jobs had finished`);});
+check('close() finishes the work and refuses new jobs',async()=>{const q=new Queue({workers:1});let done=0;for(let i=0;i<3;i++)q.add(async()=>{await sleep(3);done++;});const end=q.close();await assert.rejects(q.add(()=>1),/closed/i);await end;assert.equal(done,3,`${done} of 3 jobs had finished`);});
+@@solution queue.mjs
+export class Queue {
+  constructor({workers = 2, retries = 0, delay = 0} = {}) {
+    Object.assign(this, {workers, retries, delay, running: 0, open: 0, order: 0, closed: false, waiting: [], idlers: []});
+  }
+
+  add(job, {priority = 0} = {}) {
+    if (this.closed) return Promise.reject(new Error('The queue is closed'));
+    return new Promise((resolve, reject) => {
+      this.open++;
+      this.enter({job, priority, order: this.order++, attempt: 1, resolve, reject});
+    });
+  }
+
+  enter(item) {
+    this.waiting.push(item);
+    this.waiting.sort((a, b) => b.priority - a.priority || a.order - b.order);
+    this.next();
+  }
+
+  next() {
+    while (this.running < this.workers && this.waiting.length) this.run(this.waiting.shift());
+  }
+
+  async run(item) {
+    this.running++;
+    let finish;
+    try {
+      const value = await item.job(item.attempt);
+      finish = () => item.resolve(value);
+    } catch (error) {
+      if (item.attempt <= this.retries) {
+        const wait = this.delay * 2 ** (item.attempt - 1);
+        item.attempt++;
+        setTimeout(() => this.enter(item), wait);
+      } else finish = () => item.reject(error);
+    }
+    this.running--;
+    if (finish) {
+      finish();
+      if (--this.open === 0) this.idlers.splice(0).forEach(done => done());
+    }
+    this.next();
+  }
+
+  idle() {
+    return this.open ? new Promise(done => this.idlers.push(done)) : Promise.resolve();
+  }
+
+  close() {
+    this.closed = true;
+    return this.idle();
+  }
+}
+@@lab plan-price-switch
+title: Plan Price Switch
+summary: Make a pricing page switch between monthly and yearly prices.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Beginner
+type: Build
+industry: Software
+minutes: 35
+skills: HTML, CSS, DOM events
+team: Pebble Notes
+entry: index.html
+@@brief
+## Background
+Pebble Notes sells two plans. Customers often ask what a year costs, so the pricing page needs a switch. Yearly billing gives 2 months free.
+## Goal
+Complete `app.js` and `style.css`. Press Run to see the page. The preview then follows your typing.
+## Requirements
+- Each plan has its monthly price in `data-monthly`. In monthly mode show it like `₹199 / month`.
+- In yearly mode show ten times the monthly price, with Indian digit grouping, like `₹1,990 / year`.
+- The button with the id `billing` switches the mode. Its `aria-pressed` is `true` in yearly mode and `false` in monthly mode.
+- The element with the id `saving` is hidden in monthly mode. In yearly mode it shows `You save ₹398 a year` for the plan with the class `featured`.
+- Prices are right as soon as the page opens, before anyone presses the button.
+- The two plans sit side by side when the page is 600 pixels wide or more, and are stacked below that.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pebble Notes plans</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Pick a plan</h1>
+  <button id="billing" type="button">Bill yearly</button>
+  <p id="saving"></p>
+  <div class="plans">
+    <section class="plan" data-monthly="99"><h2>Solo</h2><p class="price"></p></section>
+    <section class="plan featured" data-monthly="199"><h2>Team</h2><p class="price"></p></section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
+@@file style.css
+body { font-family: system-ui, sans-serif; margin: 24px; color: #153534; }
+.plan { border: 1px solid #cfdcda; border-radius: 10px; padding: 18px; margin-bottom: 14px; }
+.featured { border-color: #008f87; }
+.price { font-size: 22px; font-weight: 700; }
+@@file app.js
+const button = document.querySelector('#billing');
+
+// TODO: show the prices and switch them when the button is pressed
+@@tests
+const prices=()=>$$('.price').map(p=>p.textContent.trim().replace(/\s+/g,' '));
+check('Monthly prices show when the page opens',()=>{assert.deepEqual(prices(),['₹99 / month','₹199 / month']);assert.equal($('#billing').getAttribute('aria-pressed'),'false','aria-pressed should be false');});
+check('The button switches to yearly prices',()=>{$('#billing').click();assert.deepEqual(prices(),['₹990 / year','₹1,990 / year']);assert.equal($('#billing').getAttribute('aria-pressed'),'true','aria-pressed should be true');});
+check('The saving shows only in yearly mode',()=>{assert.equal($('#saving').textContent.trim(),'You save ₹398 a year');assert.ok(visible($('#saving')),'the saving is hidden');$('#billing').click();assert.ok(!visible($('#saving')),'the saving still shows in monthly mode');assert.deepEqual(prices(),['₹99 / month','₹199 / month']);});
+check('Prices come from data-monthly',()=>{$('.featured').dataset.monthly='1500';$('#billing').click();assert.equal(prices()[1],'₹15,000 / year');assert.equal($('#saving').textContent.trim(),'You save ₹3,000 a year');$('#billing').click();});
+check('Plans sit side by side on a wide page',async()=>{await width(800);const [a,b]=$$('.plan').map(x=>x.getBoundingClientRect());assert.ok(Math.abs(a.top-b.top)<2&&b.left>=a.right,'the plans are not side by side at 800 pixels');});
+check('Plans are stacked on a narrow page',async()=>{await width(420);const [a,b]=$$('.plan').map(x=>x.getBoundingClientRect());assert.ok(b.top>=a.bottom,'the plans are not stacked at 420 pixels');await width(800);const [c,d]=$$('.plan').map(x=>x.getBoundingClientRect());assert.ok(Math.abs(c.top-d.top)<2,'the plans are always stacked');});
+@@solution app.js
+const button = document.querySelector('#billing');
+const saving = document.querySelector('#saving');
+const rupees = amount => '₹' + amount.toLocaleString('en-IN');
+let yearly = false;
+
+function show() {
+  for (const plan of document.querySelectorAll('.plan')) {
+    const monthly = Number(plan.dataset.monthly);
+    plan.querySelector('.price').textContent = yearly ? `${rupees(monthly * 10)} / year` : `${rupees(monthly)} / month`;
+  }
+  const featured = Number(document.querySelector('.featured').dataset.monthly);
+  saving.textContent = `You save ${rupees(featured * 2)} a year`;
+  saving.hidden = !yearly;
+  button.setAttribute('aria-pressed', String(yearly));
+}
+
+button.addEventListener('click', () => { yearly = !yearly; show(); });
+show();
+@@solution style.css
+body { font-family: system-ui, sans-serif; margin: 24px; color: #153534; }
+.plan { border: 1px solid #cfdcda; border-radius: 10px; padding: 18px; margin-bottom: 14px; }
+.featured { border-color: #008f87; }
+.price { font-size: 22px; font-weight: 700; }
+@media (min-width: 600px) {
+  .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+}
+@@lab clinic-info-tabs
+title: Clinic Information Tabs
+summary: Build tabs that work with a mouse, a keyboard and a screen reader.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Intermediate
+type: Build
+industry: Healthcare
+minutes: 50
+skills: accessibility, keyboard support, DOM
+team: Riverside Clinic
+entry: index.html
+@@brief
+## Background
+Riverside Clinic has three blocks of information on one page. Patients who use a keyboard or a screen reader must be able to move between them as easily as everyone else.
+## Goal
+Complete `tabs.js` so the page follows the usual tab pattern.
+## Requirements
+- The first tab is selected when the page opens. Only the selected tab's panel is visible.
+- Each tab has `role="tab"`, `aria-selected` of `true` or `false`, and `aria-controls` with the id of its panel. Their container has `role="tablist"`.
+- Each panel has `role="tabpanel"` and `aria-labelledby` with the id of its tab.
+- Only the selected tab can be reached with the Tab key. The others have `tabindex="-1"`.
+- Left and right arrows move to the neighbouring tab, wrapping at both ends. Home goes to the first and End to the last. Moving selects the tab and gives it focus.
+- Clicking a tab selects it.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Riverside Clinic</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Riverside Clinic</h1>
+  <div class="tabs">
+    <button type="button" data-panel="hours">Opening hours</button>
+    <button type="button" data-panel="visit">Before your visit</button>
+    <button type="button" data-panel="contact">Contact</button>
+  </div>
+  <section id="hours">Monday to Saturday, 8 am to 6 pm.</section>
+  <section id="visit">Bring your card and a list of your medicines.</section>
+  <section id="contact">Ask at the front desk or call the clinic.</section>
+  <script src="tabs.js"></script>
+</body>
+</html>
+@@file style.css
+body { font-family: system-ui, sans-serif; margin: 24px; color: #153534; }
+.tabs button { padding: 10px 14px; border: 0; background: #e6eceb; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: #008f87; color: #fff; }
+section { padding: 18px 0; }
+@@file tabs.js
+const tabs = [...document.querySelectorAll('.tabs button')];
+
+// TODO: add the roles, show one panel and support the keyboard
+@@tests
+const tabs=()=>$$('.tabs button'),shown=()=>$$('section').filter(visible).map(s=>s.id),chosen=()=>tabs().filter(t=>t.getAttribute('aria-selected')==='true').map(t=>t.dataset.panel);
+const press=key=>(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+const at=(id,what)=>{assert.deepEqual(chosen(),[id],`${what}: selected ${chosen().join()||'nothing'}, expected ${id}`);assert.deepEqual(shown(),[id],`${what}: visible panels were ${shown().join()||'none'}`);};
+check('The first tab is open at the start',()=>at('hours','At the start'));
+check('Roles and links between tabs and panels are set',()=>{assert.equal($('.tabs').getAttribute('role'),'tablist');for(const t of tabs()){const p=document.getElementById(t.dataset.panel);assert.equal(t.getAttribute('role'),'tab');assert.equal(t.getAttribute('aria-controls'),p.id);assert.equal(p.getAttribute('role'),'tabpanel');assert.ok(t.id&&p.getAttribute('aria-labelledby')===t.id,`the panel ${p.id} is not labelled by its tab`);assert.ok(['true','false'].includes(t.getAttribute('aria-selected')));}});
+check('Clicking selects a tab',()=>{tabs()[1].click();at('visit','After a click');});
+check('Only the selected tab can be reached with Tab',()=>{tabs()[2].click();assert.deepEqual(tabs().map(t=>t.tabIndex),[-1,-1,0]);});
+check('Arrow keys move and wrap',()=>{tabs()[0].click();tabs()[0].focus();press('ArrowRight');at('visit','After right');assert.equal(document.activeElement,tabs()[1],'the new tab does not have focus');press('ArrowLeft');press('ArrowLeft');at('contact','After left twice');press('ArrowRight');at('hours','After wrapping right');});
+check('Home and End jump to the ends',()=>{tabs()[1].click();tabs()[1].focus();press('End');at('contact','After End');press('Home');at('hours','After Home');});
+@@solution tabs.js
+const tabs = [...document.querySelectorAll('.tabs button')];
+const panelOf = tab => document.getElementById(tab.dataset.panel);
+
+function select(tab, focus = false) {
+  for (const other of tabs) {
+    const on = other === tab;
+    other.setAttribute('aria-selected', String(on));
+    other.tabIndex = on ? 0 : -1;
+    panelOf(other).hidden = !on;
+  }
+  if (focus) tab.focus();
+}
+
+document.querySelector('.tabs').setAttribute('role', 'tablist');
+tabs.forEach((tab, i) => {
+  const panel = panelOf(tab);
+  tab.id = 'tab-' + panel.id;
+  tab.setAttribute('role', 'tab');
+  tab.setAttribute('aria-controls', panel.id);
+  panel.setAttribute('role', 'tabpanel');
+  panel.setAttribute('aria-labelledby', tab.id);
+  tab.addEventListener('click', () => select(tab));
+  tab.addEventListener('keydown', event => {
+    const target = {ArrowRight: i + 1, ArrowLeft: i - 1 + tabs.length, Home: 0, End: tabs.length - 1}[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    select(tabs[target % tabs.length], true);
+  });
+});
+select(tabs[0]);
+@@lab flat-share-expenses
+title: Flat Share Expense Board
+summary: Fix an expense page with wrong totals, broken deletes and unsafe text.
+track: Front end
+language: HTML/CSS/JS
+runtime: web
+difficulty: Intermediate
+type: Repair
+industry: Personal finance
+minutes: 55
+skills: JavaScript, debugging, safe rendering
+team: Flat 12
+entry: index.html
+@@brief
+## Background
+Four friends in Flat 12 track shared costs on a page one of them wrote. The total joins numbers together instead of adding them, removing one row removes the wrong one, and a note with `<b>` in it changed how the page looked.
+## Goal
+Repair `app.js`. You can leave `index.html` and `style.css` alone.
+## Requirements
+- Adding `12.5` and then `7.25` shows `Total: ₹19.75`. The total always has 2 decimals and starts at `Total: ₹0.00`.
+- Refuse an empty name, or an amount that is not above zero. Show a message in `#problem` and add nothing. Clear the message after a good entry.
+- Trim the name. After a good entry both fields are empty and the name field has focus.
+- Each row's Remove button removes that row only, even when two rows look the same.
+- Names appear exactly as they were typed. HTML in a name must not become part of the page.
+- `#share` shows what each of the 4 friends pays, rounded up to the next paisa, such as `Each pays: ₹4.94`.
+@@file index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Flat 12 expenses</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Flat 12 expenses</h1>
+  <form id="form" novalidate>
+    <label>What <input id="name"></label>
+    <label>Amount <input id="amount" type="number" step="0.01"></label>
+    <button>Add</button>
+  </form>
+  <p id="problem" role="alert"></p>
+  <ul id="list"></ul>
+  <p id="total"></p>
+  <p id="share"></p>
+  <script src="app.js"></script>
+</body>
+</html>
+@@file style.css
+body { font-family: system-ui, sans-serif; margin: 24px; color: #153534; }
+form { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+#problem { color: #b0452f; min-height: 1.2em; }
+li { padding: 6px 0; }
+li button { margin-left: 10px; }
+#total { font-weight: 700; }
+@@file app.js
+const $ = id => document.getElementById(id);
+let items = [];
+
+function draw() {
+  $('list').innerHTML = items.map(item => `<li>${item.name} ₹${item.amount} <button data-name="${item.name}">Remove</button></li>`).join('');
+  $('total').textContent = 'Total: ₹' + items.reduce((sum, item) => sum + item.amount, 0);
+}
+
+$('form').addEventListener('submit', event => {
+  event.preventDefault();
+  items.push({name: $('name').value, amount: $('amount').value});
+  draw();
+});
+
+$('list').addEventListener('click', event => {
+  items = items.filter(item => item.name !== event.target.dataset.name);
+  draw();
+});
+
+draw();
+@@tests
+const text=id=>document.getElementById(id).textContent.trim(),field=id=>document.getElementById(id);
+const add=(name,amount)=>{field('name').value=name;field('amount').value=amount;$('#form button').click();};
+const clear=()=>{let n=0;while($('#list button')&&n++<50)$('#list button').click();assert.equal($$('#list li').length,0,'Remove did not empty the list');};
+check('The total starts at zero and adds up',()=>{assert.equal(text('total'),'Total: ₹0.00');add('Milk','12.5');add('Bread','7.25');assert.equal(text('total'),'Total: ₹19.75');assert.equal($$('#list li').length,2);});
+check('Each friend pays a quarter, rounded up',()=>{clear();add('Milk','19.75');assert.equal(text('share'),'Each pays: ₹4.94');clear();add('Soap','8.04');assert.equal(text('share'),'Each pays: ₹2.01','8.04 divides evenly');});
+check('Bad entries show a message and add nothing',()=>{clear();for(const [n,a] of [['   ','5'],['Tea',''],['Tea','0'],['Tea','-2']]){add(n,a);assert.ok(text('problem'),`no message for "${n}" and "${a}"`);assert.equal($$('#list li').length,0,`"${n}" with "${a}" was added`);}add('Tea','3');assert.equal(text('problem'),'','the message did not clear');});
+check('The form is ready for the next entry',()=>{clear();add('  Rice  ','40');assert.equal(field('name').value,'');assert.equal(field('amount').value,'');assert.equal(document.activeElement,field('name'),'the name field does not have focus');assert.ok($('#list li').textContent.trim().startsWith('Rice'),'the name was not trimmed');});
+check('Remove takes away one row only',()=>{clear();add('Eggs','10');add('Eggs','10');add('Oil','5');$$('#list button')[1].click();assert.equal($$('#list li').length,2);assert.equal(text('total'),'Total: ₹15.00');$$('#list button')[0].click();assert.equal(text('total'),'Total: ₹5.00');});
+check('HTML in a name is shown as text',()=>{clear();add('<b>Ghee</b> "x"','9');assert.equal($$('#list li b').length,0,'the name became part of the page');assert.ok($('#list li').textContent.includes('<b>Ghee</b> "x"'));$('#list button').click();assert.equal($$('#list li').length,0);});
+check('Clicking beside the button removes nothing',()=>{clear();add('Jam','6');$('#list li').click();$('#list').click();assert.equal($$('#list li').length,1);});
+@@solution app.js
+const $ = id => document.getElementById(id);
+let items = [], nextId = 1;
+const rupees = paise => '₹' + (paise / 100).toFixed(2);
+
+function row(item) {
+  const li = document.createElement('li'), remove = document.createElement('button');
+  remove.textContent = 'Remove';
+  remove.type = 'button';
+  remove.addEventListener('click', () => {
+    items = items.filter(other => other.id !== item.id);
+    draw();
+  });
+  li.append(`${item.name} ${rupees(item.paise)} `, remove);
+  return li;
+}
+
+function draw() {
+  $('list').replaceChildren(...items.map(row));
+  const total = items.reduce((sum, item) => sum + item.paise, 0);
+  $('total').textContent = 'Total: ' + rupees(total);
+  $('share').textContent = 'Each pays: ' + rupees(Math.ceil(total / 4));
+}
+
+$('form').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = $('name').value.trim(), paise = Math.round(Number($('amount').value) * 100);
+  if (!name || !(paise > 0)) {
+    $('problem').textContent = name ? 'Enter an amount above zero.' : 'Enter what it was for.';
+    return;
+  }
+  $('problem').textContent = '';
+  items.push({id: nextId++, name, paise});
+  draw();
+  $('form').reset();
+  $('name').focus();
+});
+
+draw();

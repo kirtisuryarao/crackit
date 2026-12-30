@@ -1,0 +1,63 @@
+// Text input/output rules and starter code for languages that run on this computer.
+import {fail} from './validation.mjs';
+export const languages=[{id:'javascript',name:'JavaScript'},{id:'python',name:'Python'},{id:'typescript',name:'TypeScript'},{id:'java',name:'Java'},{id:'cpp',name:'C++'},{id:'c',name:'C'},{id:'go',name:'Go'},{id:'rust',name:'Rust'}];
+const int=v=>Number.isInteger(v)&&Math.abs(v)<2147483648;
+const line=v=>typeof v==='string'&&!/[\r\n]/.test(v);
+const checks={int,bool:v=>typeof v==='boolean',str:line,'int[]':v=>Array.isArray(v)&&v.every(int),'str[]':v=>Array.isArray(v)&&v.every(line),'int[][]':v=>Array.isArray(v)&&v.every(r=>Array.isArray(r)&&r.every(int))};
+const infer=values=>Object.keys(checks).find(t=>values.every(checks[t]))||null;
+// Returns null for problems whose values do not fit plain text (trees, maps, missing values, lists of word lists).
+export function shape(starter,tests){
+  const names=starter.match(/^function solve\(([^)]*)\)/)?.[1].split(',').map(s=>s.trim()).filter(Boolean);if(!names||!tests.length)return null;
+  const params=names.map((name,i)=>({name,type:infer(tests.map(t=>t.args[i]))})),returns=infer(tests.map(t=>t.expected));
+  return returns&&params.every(p=>p.type&&p.type!=='bool')?{params,returns}:null;
+}
+export function toInput(shape,args){
+  if(!Array.isArray(args)||args.length!==shape.params.length)throw fail(400,`This problem takes ${shape.params.length} input value(s).`);
+  return shape.params.map(({name,type},i)=>{const v=args[i];if(!checks[type](v))throw fail(400,`${name} has the wrong kind of value.`);
+    if(type==='int[]')return v.length+'\n'+v.join(' ');if(type==='str[]')return [v.length,...v].join('\n');if(type==='int[][]')return [v.length,...v.map(r=>[r.length,...r].join(' '))].join('\n');return String(v);}).join('\n')+'\n';
+}
+export const toOutput=(type,v)=>type==='int[]'?v.join(' '):type==='str[]'?v.join('\n'):type==='int[][]'?v.map(r=>r.join(' ')).join('\n'):String(v);
+export const tidy=s=>s.replace(/\r/g,'').split('\n').map(l=>l.trimEnd()).join('\n').trimEnd();
+export const describe=s=>s.params.map(({name,type})=>`${name}: ${({int:'one line with a whole number',str:'one line of text','int[]':'a line with the count, then a line with the numbers','str[]':'a line with the count, then one text per line','int[][]':'a line with the number of rows, then each row as its length followed by its numbers'})[type]}`);
+const pick=(map,t)=>map[t];
+function python({params,returns}){
+  const read={int:'int(input())',str:'input()','int[]':'read_numbers()','str[]':'[input() for _ in range(int(input()))]','int[][]':'[list(map(int, input().split()))[1:] for _ in range(int(input()))]'};
+  const show={int:'print(answer)',str:'print(answer)',bool:'print("true" if answer else "false")','int[]':'print(*answer)','str[]':'print("\\n".join(answer))','int[][]':'for row in answer:\n        print(*row)'};
+  const helper=params.some(p=>p.type==='int[]')?'def read_numbers():\n    input()  # the count\n    return list(map(int, input().split()))\n\n\n':'';
+  const safe=n=>['in','is','not','and','or','from','with','map'].includes(n)?n+'_':n;
+  return `def solve(${params.map(p=>safe(p.name)).join(', ')}):\n    # Write your solution here.\n    return ${pick({int:'0',str:'""',bool:'False'},returns)||'[]'}\n\n\n${helper}def main():\n${params.map(p=>`    ${safe(p.name)} = ${read[p.type]}\n`).join('')}    answer = solve(${params.map(p=>safe(p.name)).join(', ')})\n    ${show[returns]}\n\n\nmain()\n`;
+}
+function typescript({params,returns}){
+  const type={int:'number',str:'string',bool:'boolean','int[]':'number[]','str[]':'string[]','int[][]':'number[][]'};
+  const read={int:'Number(next())',str:'next()','int[]':'(next(), numbers(next()))','str[]':'Array.from({ length: Number(next()) }, next)','int[][]':'Array.from({ length: Number(next()) }, () => numbers(next()).slice(1))'};
+  const show={'int[]':'answer.join(" ")','str[]':'answer.join("\\n")','int[][]':'answer.map(r => r.join(" ")).join("\\n")'}[returns]||'String(answer)';
+  return `import { readFileSync } from "node:fs";\n\nfunction solve(${params.map(p=>`${p.name}: ${type[p.type]}`).join(', ')}): ${type[returns]} {\n  // Write your solution here.\n  return ${{int:'0',str:'""',bool:'false'}[returns]||'[]'};\n}\n\nconst lines: string[] = readFileSync(0, "utf8").split(/\\r?\\n/);\nlet at = 0;\nconst next = (): string => lines[at++] ?? "";\nconst numbers = (s: string): number[] => s.split(" ").filter(Boolean).map(Number);\n${params.map((p,i)=>`const arg${i+1}: ${type[p.type]} = ${read[p.type]};\n`).join('')}const answer = solve(${params.map((_,i)=>'arg'+(i+1)).join(', ')});\nconsole.log(${show});\n`;
+}
+function java({params,returns}){
+  const type={int:'int',str:'String',bool:'boolean','int[]':'int[]','str[]':'String[]','int[][]':'int[][]'};
+  const words=/^(int|long|char|new|class|package|default|final|do|goto|this|next|in)$/,safe=n=>words.test(n)?n+'_':n;
+  const read={int:'Integer.parseInt(line().trim())',str:'line()','int[]':'readNumbers()','str[]':'readTexts()','int[][]':'readRows()'};
+  const helpers={'int[]':`    static int[] readNumbers() throws IOException {\n        int n = Integer.parseInt(line().trim());\n        StringTokenizer t = new StringTokenizer(line());\n        int[] a = new int[n];\n        for (int i = 0; i < n; i++) a[i] = Integer.parseInt(t.nextToken());\n        return a;\n    }\n`,'str[]':`    static String[] readTexts() throws IOException {\n        String[] a = new String[Integer.parseInt(line().trim())];\n        for (int i = 0; i < a.length; i++) a[i] = line();\n        return a;\n    }\n`,'int[][]':`    static int[][] readRows() throws IOException {\n        int[][] a = new int[Integer.parseInt(line().trim())][];\n        for (int i = 0; i < a.length; i++) {\n            StringTokenizer t = new StringTokenizer(line());\n            a[i] = new int[Integer.parseInt(t.nextToken())];\n            for (int j = 0; j < a[i].length; j++) a[i][j] = Integer.parseInt(t.nextToken());\n        }\n        return a;\n    }\n`};
+  const show={'int[]':'        StringBuilder out = new StringBuilder();\n        for (int v : answer) out.append(v).append(\' \');\n        System.out.println(out);\n','str[]':'        for (String v : answer) System.out.println(v);\n','int[][]':'        for (int[] row : answer) {\n            StringBuilder out = new StringBuilder();\n            for (int v : row) out.append(v).append(\' \');\n            System.out.println(out);\n        }\n'}[returns]||'        System.out.println(answer);\n';
+  return `import java.io.*;\nimport java.util.*;\n\npublic class Main {\n    static ${type[returns]} solve(${params.map(p=>`${type[p.type]} ${safe(p.name)}`).join(', ')}) {\n        // Write your solution here.\n        return ${{int:'0',str:'""',bool:'false','int[]':'new int[0]','str[]':'new String[0]','int[][]':'new int[0][]'}[returns]};\n    }\n\n    static final BufferedReader in = new BufferedReader(new InputStreamReader(System.in));\n\n    static String line() throws IOException {\n        String s = in.readLine();\n        return s == null ? "" : s;\n    }\n\n${[...new Set(params.map(p=>p.type))].map(t=>helpers[t]?helpers[t]+'\n':'').join('')}    public static void main(String[] args) throws IOException {\n${params.map((p,i)=>`        ${type[p.type]} arg${i+1} = ${read[p.type]};\n`).join('')}        ${type[returns]} answer = solve(${params.map((_,i)=>'arg'+(i+1)).join(', ')});\n${show}    }\n}\n`;
+}
+function cpp({params,returns}){
+  const type={int:'int',str:'string',bool:'bool','int[]':'vector<int>','str[]':'vector<string>','int[][]':'vector<vector<int>>'},safe=n=>/^(int|long|char|new|class|default|do|this|union|short|and|or|not)$/.test(n)?n+'_':n;
+  const by=t=>t==='int'?'int':type[t]+'&';
+  const show={bool:'    cout << (answer ? "true" : "false") << "\\n";\n','int[]':'    for (int v : answer) cout << v << " ";\n    cout << "\\n";\n','str[]':'    for (auto& v : answer) cout << v << "\\n";\n','int[][]':'    for (auto& row : answer) {\n        for (int v : row) cout << v << " ";\n        cout << "\\n";\n    }\n'}[returns]||'    cout << answer << "\\n";\n';
+  const helpers={'int[]':'vector<int> readNumbers() {\n    int n = stoi(line());\n    istringstream row(line());\n    vector<int> a(n);\n    for (int& v : a) row >> v;\n    return a;\n}\n\n','str[]':'vector<string> readTexts() {\n    vector<string> a(stoi(line()));\n    for (string& s : a) s = line();\n    return a;\n}\n\n','int[][]':'vector<vector<int>> readRows() {\n    vector<vector<int>> a(stoi(line()));\n    for (auto& r : a) {\n        istringstream row(line());\n        int n;\n        row >> n;\n        r.resize(n);\n        for (int& v : r) row >> v;\n    }\n    return a;\n}\n\n'};
+  const read={int:'stoi(line())',str:'line()','int[]':'readNumbers()','str[]':'readTexts()','int[][]':'readRows()'};
+  return `#include <algorithm>\n#include <climits>\n#include <functional>\n#include <iostream>\n#include <map>\n#include <queue>\n#include <set>\n#include <sstream>\n#include <stack>\n#include <string>\n#include <unordered_map>\n#include <unordered_set>\n#include <vector>\nusing namespace std;\n\n${type[returns]} solve(${params.map(p=>`${by(p.type)} ${safe(p.name)}`).join(', ')}) {\n    // Write your solution here.\n    return ${{int:'0',str:'""',bool:'false'}[returns]||'{}'};\n}\n\nstring line() {\n    string s;\n    getline(cin, s);\n    if (!s.empty() && s.back() == '\\r') s.pop_back();\n    return s;\n}\n\n${[...new Set(params.map(p=>p.type))].map(t=>helpers[t]||'').join('')}int main() {\n${params.map((p,i)=>`    ${type[p.type]} arg${i+1} = ${read[p.type]};\n`).join('')}    ${type[returns]} answer = solve(${params.map((_,i)=>'arg'+(i+1)).join(', ')});\n${show}}\n`;
+}
+function go({params,returns}){
+  const type={int:'int',str:'string',bool:'bool','int[]':'[]int','str[]':'[]string','int[][]':'[][]int'},safe=n=>/^(range|map|type|func|go|var|string|int)$/.test(n)?n+'_':n;
+  const helpers={'int[]':'func readNumbers() []int {\n\tline()\n\treturn numbers(line())\n}\n\n','str[]':'func readTexts() []string {\n\ta := make([]string, number(line()))\n\tfor i := range a {\n\t\ta[i] = line()\n\t}\n\treturn a\n}\n\n','int[][]':'func readRows() [][]int {\n\ta := make([][]int, number(line()))\n\tfor i := range a {\n\t\ta[i] = numbers(line())[1:]\n\t}\n\treturn a\n}\n\n'};
+  const read={int:'number(line())',str:'line()','int[]':'readNumbers()','str[]':'readTexts()','int[][]':'readRows()'};
+  const show={'int[]':'\tfmt.Println(strings.Trim(fmt.Sprint(answer), "[]"))\n','str[]':'\tfmt.Println(strings.Join(answer, "\\n"))\n','int[][]':'\tfor _, row := range answer {\n\t\tfmt.Println(strings.Trim(fmt.Sprint(row), "[]"))\n\t}\n'}[returns]||'\tfmt.Println(answer)\n';
+  return `package main\n\nimport (\n\t"bufio"\n\t"fmt"\n\t"os"\n\t"strconv"\n\t"strings"\n)\n\nfunc solve(${params.map(p=>`${safe(p.name)} ${type[p.type]}`).join(', ')}) ${type[returns]} {\n\t// Write your solution here.\n\treturn ${{int:'0',str:'""',bool:'false'}[returns]||type[returns]+'{}'}\n}\n\nvar in = bufio.NewReader(os.Stdin)\n\nfunc line() string {\n\ts, _ := in.ReadString('\\n')\n\treturn strings.TrimRight(s, "\\r\\n")\n}\n\nfunc number(s string) int {\n\tn, _ := strconv.Atoi(strings.TrimSpace(s))\n\treturn n\n}\n\nfunc numbers(s string) []int {\n\ta := []int{}\n\tfor _, f := range strings.Fields(s) {\n\t\ta = append(a, number(f))\n\t}\n\treturn a\n}\n\n${[...new Set(params.map(p=>p.type))].map(t=>helpers[t]||'').join('')}func main() {\n${params.map((p,i)=>`\targ${i+1} := ${read[p.type]}\n`).join('')}\tanswer := solve(${params.map((_,i)=>'arg'+(i+1)).join(', ')})\n${show}}\n`;
+}
+const output={int:'the whole number',str:'the text',bool:'true or false','int[]':'the numbers on one line, separated by spaces','str[]':'one text per line','int[][]':'one row per line, numbers separated by spaces'};
+const comment=s=>['Input, in this order:',...describe(s).map(d=>'  '+d),'Print '+output[s.returns]+'.'];
+const c=s=>`#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n/*\n${comment(s).map(l=>' * '+l).join('\n')}\n */\nint main(void) {\n    /* Read the input with scanf or fgets, then print your answer. */\n    \n    return 0;\n}\n`;
+const rust=s=>`use std::io::{self, Read};\n\n${comment(s).map(l=>'// '+l).join('\n')}\nfn main() {\n    let mut input = String::new();\n    io::stdin().read_to_string(&mut input).unwrap();\n    let mut lines = input.lines();\n    let _first = lines.next().unwrap_or("");\n    // Write your solution here, then print the answer.\n}\n`;
+export const starters=s=>s?{python:python(s),typescript:typescript(s),java:java(s),cpp:cpp(s),c:c(s),go:go(s),rust:rust(s)}:{};

@@ -1,0 +1,23 @@
+.d-intro{display:flex;gap:30px;align-items:center;justify-content:space-between;padding:25px;background:#e9f7f5;border-color:#d2ebe7}.d-intro h2,.d-first h2{font-size:18px;margin:0}.d-intro p{font-size:14px;line-height:1.8;color:#5c776f;margin:10px 0 0}.d-intro .q-bar{min-width:240px}
+.d-first{padding:22px 25px}.d-first ol{padding-left:20px;margin:16px 0 0}.d-first li{margin:12px 0;font-size:14px}.d-first small{display:block;color:var(--muted);font-size:13px;margin-top:5px}
+.d-kind th{background:#f5f8f6;color:#2d5b52;font-size:13px;text-align:left}
+.d-check{display:flex;align-items:center;gap:8px;font-size:13px;color:#557167;margin:12px 0}.d-check input,.d-rounds input,.d-ticks input{width:auto;flex:none;accent-color:#008c89}
+.q-filters .d-check{margin:0}.q-filters .d-check input{min-width:0}
+.d-workspace{grid-template-columns:1fr 1.25fr}.d-workspace>section{min-width:0}
+.d-rounds,.d-ticks{border:0;padding:0;margin:22px 0;min-width:0}.d-rounds legend,.d-ticks legend{font-size:14px;font-weight:700;padding:0;margin-bottom:8px}.d-rounds label{display:flex;gap:11px;align-items:flex-start;border:1px solid var(--line);border-radius:7px;padding:12px;margin:8px 0;font-size:13px;cursor:pointer}.d-rounds label.on{border-color:#008c89;background:#e9f7f5}.d-rounds small{display:block;color:#5c776f;font-size:13px;line-height:1.6;margin-top:4px}
+.d-for label{border:0;padding:3px 0;margin:3px 0}
+.d-asks dt{font-weight:650;font-size:14px;margin-top:14px;color:#284a43}.d-asks dd{margin:5px 0 0;font-size:14px;line-height:1.7;color:#5c776f}.d-own{white-space:pre-wrap}
+.q-description textarea{width:100%;font-size:14px;line-height:1.7;resize:vertical}
+.d-plan{padding-left:20px}.d-plan li{margin:14px 0;font-size:14px}.d-plan li>span{color:#5c776f;font-size:13px;margin-left:6px}.d-plan p{margin:5px 0}
+.d-workspace details{font-size:13px;margin:10px 0}.d-workspace details li{line-height:1.8;color:#557167}.d-hints li{font-size:14px;line-height:1.8;margin:12px 0}
+.d-note{margin-bottom:22px}.d-note label{display:block;font-size:13px;line-height:1.7;color:#5c776f;margin-bottom:7px}.d-note b{display:block;font-size:14px;color:#284a43}
+.d-ticks{margin:14px 0}.d-ticks label{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.6;padding:5px 0;color:#48635a}.d-ticks input{margin-top:3px}
+.d-tools{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-bottom:10px}.d-tools button,.d-tools select{font-size:13px;padding:8px 10px;width:auto}.d-tools span{font-size:13px;min-width:36px;text-align:center}
+.d-stage{position:relative;background:#fff}.d-canvas{height:430px;overflow:auto;border:1px solid var(--line);border-radius:7px;background:#fbfdfc}.d-stage:fullscreen .d-canvas{height:100vh}.d-canvas.d-model{height:auto;max-height:640px}.d-model svg{max-width:max(100%,620px);height:auto}#d-empty{position:absolute;inset:45% 0 auto;text-align:center;font-size:14px;color:#5c776f;pointer-events:none}
+.d-svg{display:block;font:12px Consolas,Menlo,monospace}.d-svg text{fill:#2c4a43}.d-svg line,.d-svg path{stroke:#4f7168;stroke-width:1.4;fill:none}.d-svg .d-dashed{stroke-dasharray:6 4}.d-svg .d-full{fill:#4f7168}.d-svg .d-hollow{fill:#fff}
+.d-svg rect{fill:#fff;stroke:#008c89;stroke-width:1.3}.d-svg .d-interface rect,.d-svg .d-abstract rect{fill:#e9f7f5}.d-svg .d-enum rect{fill:#fdf6ea;stroke:#b98a3c}.d-svg .d-text rect{fill:#f5f8f6;stroke:#b9cbc4;stroke-dasharray:4 3}.d-svg .d-rule{stroke:#cfe0da;stroke-width:1}.d-svg .d-name{text-anchor:middle;font-weight:700}.d-svg .d-abstract .d-name{font-style:italic}.d-svg .d-label{text-anchor:middle;font-size:12px;fill:#5c776f}
+#d-svg .d-node{cursor:move;outline:none;touch-action:none}#d-svg .d-node.on rect,#d-svg .d-node:focus-visible rect{stroke-width:3}
+.d-legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px!important;color:#5c776f}
+.d-form{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:end;margin-top:14px;font-size:13px}.d-form .d-wide{grid-column:1/-1}.d-form textarea{font-family:Consolas,Menlo,monospace;margin-top:6px}.d-form input{width:100%}.d-form ul{margin:0;padding-left:18px;line-height:2}.d-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.d-link select{width:auto;min-width:0;flex:1}
+@media(max-width:1050px){.d-workspace{grid-template-columns:1fr}}
+@media(max-width:760px){.d-intro{flex-direction:column;align-items:stretch;gap:15px}.d-intro .q-bar{min-width:0}.d-form{grid-template-columns:1fr 1fr}.d-form label:first-child{grid-column:1/-1}.d-canvas{height:340px}}

@@ -1,0 +1,728 @@
+@@lab canteen-demand
+title: Canteen Tray Forecast Table
+summary: Clean messy canteen sales and produce a demand table the kitchen can plan from.
+track: Data analytics
+language: Python
+runtime: python-ds
+difficulty: Beginner
+type: Build
+industry: Food service
+minutes: 35
+skills: pandas, data cleaning, group by
+team: Maple Hall canteen
+entry: main.py
+@@brief
+## Background
+Maple Hall's canteen writes down every tray it sells. Two tills are in use and they do not agree on how to spell a meal, and one of them sometimes records the same sale twice. The kitchen needs one clean table that shows how many trays of each meal go out on each weekday.
+## Goal
+Complete `demand.py` so that `python main.py` prints the demand table for `sales.csv`.
+## Requirements
+- `clean(frame)` returns a new frame. Trim the meal name and put it in lower case, drop rows that repeat a `sale_id` (keep the first), and drop rows whose `trays` is missing, not a number, or not above zero. `trays` ends up as whole numbers.
+- `demand(frame)` takes a cleaned frame and returns one row per meal and weekday with the columns `meal`, `weekday` and `average_trays`. The average is the total trays for that meal and weekday divided by the number of different dates that weekday appears on anywhere in the cleaned data, rounded to 1 decimal.
+- `weekday` is the full English name, such as `Monday`. Rows are sorted by meal, then Monday to Sunday.
+- Neither function changes the frame it is given.
+## Good to know
+A meal that did not sell on one of two Mondays still has two Mondays in its average. That is why the divisor comes from the whole data set and not from the meal's own rows.
+@@file main.py
+import pandas as pd
+from demand import clean, demand
+
+if __name__ == "__main__":
+    sales = pd.read_csv("sales.csv")
+    print(demand(clean(sales)).to_string(index=False))
+@@file demand.py
+import pandas as pd
+
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def clean(frame):
+    """Return a tidy copy of the raw sales."""
+    # TODO: tidy meal names, remove repeated sales and unusable tray counts
+    return frame
+
+
+def demand(frame):
+    """Return the average trays per meal and weekday."""
+    # TODO
+    return pd.DataFrame(columns=["meal", "weekday", "average_trays"])
+@@readonly sales.csv
+sale_id,date,meal,trays
+1,2026-03-02,Veg Thali,40
+2,2026-03-02, pasta ,22
+2,2026-03-02,pasta,22
+3,2026-03-03,veg thali,35
+4,2026-03-03,Pasta,
+5,2026-03-04,Dosa,51
+6,2026-03-09,VEG THALI,44
+7,2026-03-10,pasta,18
+8,2026-03-10,Veg thali,31
+9,2026-03-11,dosa,-3
+10,2026-03-11,dosa ,47
+11,2026-03-09,Dosa,ten
+@@tests
+import pandas as pd
+from demand import clean, demand
+def raw(rows): return pd.DataFrame(rows, columns=["sale_id", "date", "meal", "trays"])
+SAMPLE = lambda: pd.read_csv("sales.csv")
+@check("Meal names are trimmed and lower case")
+def _():
+    got = sorted(clean(SAMPLE())["meal"].unique()); assert got == ["dosa", "pasta", "veg thali"], f"meal names were {got}"
+@check("Repeated sale ids are kept once")
+def _():
+    got = clean(raw([[1, "2026-01-05", "a", 3], [1, "2026-01-05", "a", 9], [2, "2026-01-05", "a", 4]]))["trays"].tolist(); assert got == [3, 4], f"trays were {got}"
+@check("Missing, text, zero and negative trays are dropped")
+def _():
+    got = clean(raw([[1, "2026-01-05", "a", None], [2, "2026-01-05", "a", "ten"], [3, "2026-01-05", "a", 0], [4, "2026-01-05", "a", -1], [5, "2026-01-05", "a", "6"]]))
+    assert got["trays"].tolist() == [6], f"trays were {got['trays'].tolist()}"
+    assert got["trays"].dtype.kind == "i", "trays should be whole numbers"
+@check("Averages use every date a weekday appears on")
+def _():
+    got = demand(clean(raw([[1, "2026-01-05", "soup", 10], [2, "2026-01-12", "rice", 5], [3, "2026-01-12", "rice", 6]])))
+    pairs = dict(zip(got["meal"], got["average_trays"])); assert pairs == {"soup": 5.0, "rice": 5.5}, f"averages were {pairs}"
+@check("Rows are sorted by meal, then Monday to Sunday")
+def _():
+    got = demand(clean(raw([[1, "2026-01-11", "b", 1], [2, "2026-01-05", "b", 1], [3, "2026-01-09", "a", 1], [4, "2026-01-06", "b", 1]])))
+    assert list(got.columns) == ["meal", "weekday", "average_trays"], f"columns were {list(got.columns)}"
+    assert list(zip(got["meal"], got["weekday"])) == [("a", "Friday"), ("b", "Monday"), ("b", "Tuesday"), ("b", "Sunday")], f"order was {list(zip(got['meal'], got['weekday']))}"
+@check("The frames passed in are not changed")
+def _():
+    a = SAMPLE(); before = a.copy(); c = clean(a); pd.testing.assert_frame_equal(a, before); keep = c.copy(); demand(c); pd.testing.assert_frame_equal(c, keep)
+    assert len(c) < len(a), "clean() did not remove any rows from the sample"
+@@solution demand.py
+import pandas as pd
+
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def clean(frame):
+    tidy = frame.drop_duplicates("sale_id").copy()
+    tidy["meal"] = tidy["meal"].str.strip().str.lower()
+    tidy["trays"] = pd.to_numeric(tidy["trays"], errors="coerce")
+    tidy = tidy[tidy["trays"] > 0]
+    return tidy.astype({"trays": "int64"}).reset_index(drop=True)
+
+
+def demand(frame):
+    work = frame.assign(weekday=pd.to_datetime(frame["date"]).dt.day_name())
+    dates = work.groupby("weekday")["date"].nunique()
+    table = work.groupby(["meal", "weekday"], as_index=False)["trays"].sum()
+    table["average_trays"] = (table["trays"] / table["weekday"].map(dates)).round(1)
+    table["order"] = table["weekday"].map(DAYS.index)
+    table = table.sort_values(["meal", "order"]).reset_index(drop=True)
+    return table[["meal", "weekday", "average_trays"]]
+@@lab greenhouse-gap-repair
+title: Greenhouse Sensor Gap Repair
+summary: Fix a repair script that invents temperatures across long outages.
+track: Data science
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Repair
+industry: Agriculture
+minutes: 50
+skills: pandas, time series, interpolation
+team: Fernleaf Growers
+entry: main.py
+@@brief
+## Background
+Fernleaf Growers logs greenhouse temperature every 10 minutes. The radio link drops readings. Short gaps can be filled safely, but the current script also draws a straight line through a three hour outage, and an alarm was missed because of it.
+## Goal
+Repair `repair.py` so short gaps are filled, long gaps stay empty, and every row says where its value came from.
+## Requirements
+- `repair(frame, max_gap=3)` takes columns `time` and `celsius` in any order and returns the columns `time`, `celsius` and `source`, sorted by time, with one row for every 10 minutes from the first reading to the last.
+- If a time appears more than once, use the mean of its readings.
+- Readings below -20 or above 60 are sensor faults. Treat them as missing.
+- A run of missing values is filled in a straight line only when the whole run is `max_gap` rows or shorter. A longer run stays completely empty. Do not fill part of it.
+- `source` is `measured`, `filled` or `missing`.
+- Missing values at the start or end are never filled.
+## Good to know
+`interpolate(limit=3)` is the trap here. It fills the first three rows of a long gap and leaves the rest.
+@@file main.py
+import pandas as pd
+from repair import repair
+
+if __name__ == "__main__":
+    fixed = repair(pd.read_csv("readings.csv"))
+    print(fixed.to_string(index=False))
+    print(fixed["source"].value_counts().to_string())
+@@file repair.py
+import pandas as pd
+
+
+def repair(frame, max_gap=3):
+    data = frame.copy()
+    data["time"] = pd.to_datetime(data["time"])
+    data = data.drop_duplicates("time").set_index("time")
+    grid = data.asfreq("10min")
+    grid["celsius"] = grid["celsius"].interpolate(limit=max_gap)
+    grid["source"] = "measured"
+    return grid.reset_index()[["time", "celsius", "source"]]
+@@readonly readings.csv
+time,celsius
+2026-04-01 06:00,18.0
+2026-04-01 06:10,18.4
+2026-04-01 06:40,19.6
+2026-04-01 06:50,99.0
+2026-04-01 07:00,20.4
+2026-04-01 07:00,20.8
+2026-04-01 08:00,24.0
+2026-04-01 08:10,24.2
+@@tests
+import pandas as pd
+from repair import repair
+def make(values, start="2026-01-01 00:00"):
+    t = pd.date_range(start, periods=len(values), freq="10min")
+    return pd.DataFrame([(str(a), v) for a, v in zip(t, values) if v is not None], columns=["time", "celsius"])
+def vals(f): return [None if pd.isna(v) else round(float(v), 3) for v in f["celsius"]]
+@check("Short gaps are filled in a straight line")
+def _():
+    got = vals(repair(make([10, None, None, 16]))); assert got == [10, 12, 14, 16], f"got {got}"
+@check("Long gaps stay completely empty")
+def _():
+    got = vals(repair(make([10, None, None, None, None, 20]))); assert got == [10, None, None, None, None, 20], f"got {got}"
+@check("max_gap can be changed")
+def _():
+    f = make([0, None, None, 3, None, 5]); assert vals(repair(f, max_gap=1)) == [0, None, None, 3, 4, 5]; assert vals(repair(f, max_gap=2)) == [0, 1, 2, 3, 4, 5]
+@check("Repeated times use the mean")
+def _():
+    f = pd.concat([make([10, 12]), make([20])]); got = vals(repair(f)); assert got == [15, 12], f"got {got}"
+@check("Impossible readings count as missing")
+def _():
+    got = repair(make([10, 99, 14, -40])); assert vals(got) == [10, 12, 14, None], f"got {vals(got)}"
+@check("Source says measured, filled or missing")
+def _():
+    got = repair(make([1, None, 3, None, None, None, None, 8]))["source"].tolist(); assert got == ["measured", "filled", "measured"] + ["missing"] * 4 + ["measured"], f"got {got}"
+@check("Input order does not matter and the input is unchanged")
+def _():
+    f = make([1, 2, None, 4]).iloc[::-1].reset_index(drop=True); keep = f.copy(); got = repair(f); assert vals(got) == [1, 2, 3, 4], f"got {vals(got)}"; pd.testing.assert_frame_equal(f, keep)
+@@solution repair.py
+import pandas as pd
+
+
+def repair(frame, max_gap=3):
+    data = frame.assign(time=pd.to_datetime(frame["time"]))
+    data["celsius"] = data["celsius"].where(data["celsius"].between(-20, 60))
+    grid = data.groupby("time")[["celsius"]].mean().sort_index().asfreq("10min")
+    missing = grid["celsius"].isna()
+    run = (missing != missing.shift()).cumsum()
+    run_length = missing.groupby(run).transform("size")
+    line = grid["celsius"].interpolate(limit_area="inside")
+    fill = missing & (run_length <= max_gap) & line.notna()
+    grid["celsius"] = grid["celsius"].where(~fill, line)
+    grid["source"] = "measured"
+    grid.loc[missing, "source"] = "missing"
+    grid.loc[fill, "source"] = "filled"
+    return grid.reset_index()[["time", "celsius", "source"]]
+@@lab gym-retention-cohorts
+title: Gym Member Retention Cohorts
+summary: Build a month by month retention table from raw gym check-ins.
+track: Data analytics
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Fitness
+minutes: 60
+skills: pandas, cohorts, pivot tables
+team: Northside Gym
+entry: main.py
+@@brief
+## Background
+Northside Gym knows how many people visit each month but not whether new members come back. The owner wants to see, for each month's new members, what share returned one, two and more months later.
+## Goal
+Complete `cohorts.py` so that `python main.py` prints the retention table.
+## Requirements
+- A member's cohort is the month of their first check-in, written like `2026-01`.
+- `retention(visits)` takes the columns `member` and `date` and returns a frame whose index is the cohort, whose columns are whole numbers 0, 1, 2 and so on (months since the first check-in), and whose values are the share of the cohort that visited in that month, rounded to 2 decimals.
+- Many visits by one member in a month count once.
+- Columns run from 0 to the largest gap possible in the data (first cohort to last month), even when nobody visited in one of them.
+- A month that has not happened yet for a cohort is empty (NaN). A month that has happened with no visits is 0. The last month is the latest month in the data.
+- `best_cohort(table)` returns the cohort with the highest value in column 1. Ignore empty values. If there is a tie, return the earliest. If no cohort has a value, return `None`.
+@@file main.py
+import pandas as pd
+from cohorts import retention, best_cohort
+
+if __name__ == "__main__":
+    table = retention(pd.read_csv("visits.csv"))
+    print(table.to_string())
+    print("Best second month:", best_cohort(table))
+@@file cohorts.py
+import pandas as pd
+
+
+def retention(visits):
+    # TODO: one row per cohort, one column per month since joining
+    return pd.DataFrame()
+
+
+def best_cohort(table):
+    # TODO
+    return None
+@@readonly visits.csv
+member,date
+A1,2026-01-04
+A1,2026-01-19
+A1,2026-02-02
+A2,2026-01-11
+A3,2026-01-30
+A3,2026-03-05
+B1,2026-02-08
+B1,2026-03-01
+B2,2026-02-14
+B2,2026-03-22
+C1,2026-03-09
+@@tests
+import pandas as pd
+from cohorts import retention, best_cohort
+def make(*rows): return pd.DataFrame(rows, columns=["member", "date"])
+def grid(t): return [[None if pd.isna(v) else round(float(v), 2) for v in r] for r in t.to_numpy()]
+@check("The sample table is right")
+def _():
+    t = retention(pd.read_csv("visits.csv")); assert list(t.index) == ["2026-01", "2026-02", "2026-03"], f"index was {list(t.index)}"
+    assert [int(c) for c in t.columns] == [0, 1, 2], f"columns were {list(t.columns)}"
+    assert grid(t) == [[1, .33, .33], [1, 1, None], [1, None, None]], f"values were {grid(t)}"
+@check("Month gaps work across a year end")
+def _():
+    t = retention(make(["a", "2025-11-30"], ["a", "2026-02-01"])); assert grid(t) == [[1, 0, 0, 1]], f"values were {grid(t)}"
+@check("Repeat visits in a month count once")
+def _():
+    t = retention(make(["a", "2026-01-01"], ["b", "2026-01-02"], ["a", "2026-02-01"], ["a", "2026-02-09"])); assert grid(t) == [[1, .5]], f"values were {grid(t)}"
+@check("Past months with no visits are 0, future months are empty")
+def _():
+    t = retention(make(["a", "2026-01-01"], ["b", "2026-03-01"])); assert grid(t) == [[1, 0, 0], [1, None, None]], f"values were {grid(t)}"
+@check("Dates can arrive in any order")
+def _():
+    t = retention(make(["a", "2026-02-10"], ["a", "2026-01-05"])); assert list(t.index) == ["2026-01"], f"index was {list(t.index)}"
+@check("best_cohort handles ties and empty columns")
+def _():
+    t = pd.DataFrame({0: [1, 1, 1], 1: [.5, .5, None]}, index=["2026-01", "2026-02", "2026-03"]); assert best_cohort(t) == "2026-01"
+    assert best_cohort(pd.DataFrame({0: [1.0]}, index=["2026-01"])) is None
+    assert best_cohort(pd.DataFrame({0: [1.0], 1: [float("nan")]}, index=["2026-01"])) is None
+@@solution cohorts.py
+import pandas as pd
+
+
+def retention(visits):
+    month = pd.to_datetime(visits["date"]).dt.to_period("M")
+    data = pd.DataFrame({"member": visits["member"], "number": month.dt.year * 12 + month.dt.month, "label": month.astype(str)})
+    data["first"] = data.groupby("member")["number"].transform("min")
+    data["gap"] = data["number"] - data["first"]
+    last, start = data["number"].max(), data["first"].min()
+    counts = data.groupby(["first", "gap"])["member"].nunique().unstack(fill_value=0)
+    counts = counts.reindex(columns=range(last - start + 1), fill_value=0)
+    table = counts.div(counts[0], axis=0).round(2)
+    for first in table.index:
+        table.loc[first, [gap for gap in table.columns if first + gap > last]] = float("nan")
+    table.index = [f"{(n - 1) // 12}-{(n - 1) % 12 + 1:02d}" for n in table.index]
+    return table
+
+
+def best_cohort(table):
+    if 1 not in table.columns or table[1].dropna().empty:
+        return None
+    return table[1].idxmax()
+@@lab signup-button-experiment
+title: Sign-up Button Experiment
+summary: Measure an A/B test with a bootstrap interval and a clear decision rule.
+track: Data science
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Online learning
+minutes: 55
+skills: NumPy, statistics, A/B testing
+team: Lumen Courses
+entry: main.py
+@@brief
+## Background
+Lumen Courses tried a new sign-up button. Someone looked at the two conversion rates, saw the new one was higher and wanted to ship it. The team wants to know how sure they can be before they change the page for everyone.
+## Goal
+Complete `experiment.py` so it reports the lift, a 95% interval and a decision.
+## Requirements
+- `lift(control, variant)` returns the variant's mean minus the control's mean as a plain float. Inputs are lists or arrays of 0 and 1.
+- `bootstrap_interval(control, variant, rounds=2000, seed=7)` resamples each group with replacement at its own size, works out the lift each round, and returns the 2.5th and 97.5th percentiles as `(low, high)` floats.
+- The same seed always gives the same interval. Use `numpy.random.default_rng(seed)` and leave NumPy's global random state alone.
+- `decide(low, high, minimum=0.01)` returns `ship` when `low` is at least `minimum`, `stop` when `high` is below 0, and `keep testing` in every other case.
+- An empty group raises `ValueError` with a message that contains `empty`.
+- 2,000 rounds on two groups of 5,000 people must finish in under 5 seconds.
+@@file main.py
+import numpy as np
+from experiment import lift, bootstrap_interval, decide
+
+if __name__ == "__main__":
+    people = np.random.default_rng(11)
+    control = people.random(4000) < 0.080
+    variant = people.random(4000) < 0.112
+    low, high = bootstrap_interval(control, variant)
+    print(f"Lift {lift(control, variant):+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
+    print("Decision:", decide(low, high))
+@@file experiment.py
+import numpy as np
+
+
+def lift(control, variant):
+    # TODO
+    return 0.0
+
+
+def bootstrap_interval(control, variant, rounds=2000, seed=7):
+    # TODO
+    return (0.0, 0.0)
+
+
+def decide(low, high, minimum=0.01):
+    # TODO
+    return "keep testing"
+@@tests
+import time
+import numpy as np
+from experiment import lift, bootstrap_interval, decide
+g = np.random.default_rng(3); A = (g.random(3000) < .10).astype(int); B = (g.random(2500) < .15).astype(int)
+@check("Lift is the difference between the two means")
+def _():
+    got = lift([0, 1, 0, 0], [1, 1, 0, 0]); assert type(got) is float and close(got, .25), f"got {got!r}"
+@check("The interval sits around the lift with a sensible width")
+def _():
+    lo, hi = bootstrap_interval(A, B); d = B.mean() - A.mean(); se = (A.var() / len(A) + B.var() / len(B)) ** .5
+    assert lo < d < hi, f"interval {lo:.4f} to {hi:.4f} misses {d:.4f}"; assert abs((hi - lo) / (3.92 * se) - 1) < .12, f"the width {hi - lo:.4f} should be close to {3.92 * se:.4f}"
+@check("Each group keeps its own size when it is resampled")
+def _():
+    lo, hi = bootstrap_interval([0, 1] * 10, [0, 1] * 1000, seed=1); assert .35 < hi - lo < .55, f"width was {hi - lo:.3f}"
+@check("The same seed repeats and a new seed differs")
+def _():
+    a = bootstrap_interval(A, B, 300, 5); assert a == bootstrap_interval(A, B, 300, 5), "same seed, different answer"; assert a != bootstrap_interval(A, B, 300, 6), "the seed has no effect"
+@check("NumPy's global random state is left alone")
+def _():
+    np.random.seed(1); x = np.random.get_state()[1].copy(); r = bootstrap_interval(A, B, 50); assert r != (0.0, 0.0); assert (np.random.get_state()[1] == x).all()
+@check("The decision rule covers its boundaries")
+def _():
+    got = [decide(.01, .05), decide(.0099, .05), decide(-.05, -.001), decide(-.05, 0), decide(.02, .05, minimum=.03)]; assert got == ["ship", "keep testing", "stop", "keep testing", "keep testing"], f"got {got}"
+@check("Empty groups are refused")
+def _():
+    for f in (lift, bootstrap_interval):
+        assert "empty" in str(raises(ValueError, f, [], [1])); assert "empty" in str(raises(ValueError, f, [1], []))
+@check("2,000 rounds finish in under 5 seconds")
+def _():
+    t = time.time(); r = bootstrap_interval(np.resize(A, 5000), np.resize(B, 5000)); s = time.time() - t; assert r != (0.0, 0.0); assert s < 5, f"it took {s:.1f} seconds"
+@@solution experiment.py
+import numpy as np
+
+
+def _group(values, name):
+    values = np.asarray(values, dtype=float)
+    if values.size == 0:
+        raise ValueError(f"the {name} group is empty")
+    return values
+
+
+def lift(control, variant):
+    return float(_group(variant, "variant").mean() - _group(control, "control").mean())
+
+
+def bootstrap_interval(control, variant, rounds=2000, seed=7):
+    control, variant = _group(control, "control"), _group(variant, "variant")
+    rng = np.random.default_rng(seed)
+    lifts = np.empty(rounds)
+    for i in range(rounds):
+        a = control[rng.integers(0, control.size, control.size)]
+        b = variant[rng.integers(0, variant.size, variant.size)]
+        lifts[i] = b.mean() - a.mean()
+    low, high = np.percentile(lifts, [2.5, 97.5])
+    return float(low), float(high)
+
+
+def decide(low, high, minimum=0.01):
+    if low >= minimum:
+        return "ship"
+    if high < 0:
+        return "stop"
+    return "keep testing"
+@@lab loan-risk-regression
+title: Loan Risk Model from Scratch
+summary: Train logistic regression with NumPy only, without letting test data leak in.
+track: Machine learning
+language: Python
+runtime: python-ds
+difficulty: Advanced
+type: Build
+industry: Finance
+minutes: 90
+skills: NumPy, logistic regression, gradient descent
+team: Harbour Credit Union
+entry: main.py
+@@brief
+## Background
+Harbour Credit Union must be able to explain every number in its risk model, so it will not use a ready-made library. The model has to be small, readable and repeatable. All data in this lab is made up by `main.py`.
+## Goal
+Complete `model.py` with a logistic regression trained by gradient descent.
+## Requirements
+- `Scaler.fit(X)` learns the mean and standard deviation of each column and returns itself. `Scaler.transform(X)` applies them. A column that never changes becomes 0, not NaN.
+- `sigmoid(z)` works for very large and very small inputs without a warning and returns values from 0 to 1.
+- `LogisticModel(rate=0.5, steps=2000, l2=0.0)` has `fit(X, y)`, which returns itself, and `predict_proba(X)`.
+- `fit` scales the data with its own `Scaler`, starts with all weights at zero and minimises the mean log loss plus `l2 / 2` times the sum of squared weights. The intercept is not penalised.
+- After `fit`, `weights` has one value per column, `intercept` is a float, and `losses` holds the loss before each step.
+- `predict_proba` reuses the scaler learned in `fit`. It never learns from new rows.
+- `auc(y, score)` returns the area under the ROC curve. Tied scores count as half. It raises `ValueError` when only one class is present.
+@@file main.py
+import numpy as np
+from model import LogisticModel, auc
+
+
+def applicants(count, seed):
+    rng = np.random.default_rng(seed)
+    income = rng.normal(52000, 14000, count)
+    debt = rng.uniform(0, 0.8, count)
+    late = rng.poisson(1.2, count)
+    risk = -1.6 - 0.00004 * (income - 52000) + 3.0 * (debt - 0.4) + 0.7 * (late - 1.2)
+    return np.column_stack([income, debt, late]), (rng.random(count) < 1 / (1 + np.exp(-risk))).astype(int)
+
+
+if __name__ == "__main__":
+    X, y = applicants(3000, 1)
+    X_new, y_new = applicants(1000, 2)
+    model = LogisticModel().fit(X, y)
+    print("First and last loss:", round(model.losses[0], 4), round(model.losses[-1], 4))
+    print("Weights:", model.weights.round(3), "Intercept:", round(model.intercept, 3))
+    print("AUC on new applicants:", round(auc(y_new, model.predict_proba(X_new)), 3))
+@@file model.py
+import numpy as np
+
+
+def sigmoid(z):
+    # TODO: stay accurate for very large and very small values
+    return np.zeros_like(np.asarray(z, dtype=float))
+
+
+class Scaler:
+    def fit(self, X):
+        # TODO
+        return self
+
+    def transform(self, X):
+        # TODO
+        return X
+
+
+class LogisticModel:
+    def __init__(self, rate=0.5, steps=2000, l2=0.0):
+        self.rate, self.steps, self.l2 = rate, steps, l2
+        self.weights, self.intercept, self.losses = np.zeros(0), 0.0, [0.0]
+
+    def fit(self, X, y):
+        # TODO
+        return self
+
+    def predict_proba(self, X):
+        # TODO
+        return np.zeros(len(X))
+
+
+def auc(y, score):
+    # TODO
+    return 0.5
+@@tests
+import warnings
+import numpy as np
+from model import LogisticModel, Scaler, auc, sigmoid
+from main import applicants
+X, y = applicants(2000, 1); Xn, yn = applicants(1000, 2)
+@check("sigmoid is stable at the extremes")
+def _():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error"); got = sigmoid(np.array([-1000., -2., 0., 2., 1000.]))
+    assert np.allclose(got, [0, .11920292, .5, .88079708, 1]), f"got {got}"
+@check("Scaler centres columns and survives a constant one")
+def _():
+    s = Scaler().fit(np.array([[1., 5], [3, 5]])); assert np.allclose(s.transform(np.array([[1., 5], [3, 5], [5, 5]])), [[-1, 0], [1, 0], [3, 0]])
+@check("Training lowers the loss from log(2)")
+def _():
+    m = LogisticModel(steps=300).fit(X, y); assert len(m.losses) == 300, f"losses has {len(m.losses)} values, expected 300"; assert close(m.losses[0], np.log(2), 1e-9), f"first loss was {m.losses[0]}"; assert m.losses[-1] < .55 and all(b <= a + 1e-9 for a, b in zip(m.losses, m.losses[1:])), "the loss should fall at every step"
+@check("Weights reach the point where the gradient is zero")
+def _():
+    m = LogisticModel(steps=4000).fit(X, y); Z = (X - X.mean(0)) / X.std(0); e = 1 / (1 + np.exp(-(Z @ m.weights + m.intercept))) - y
+    assert m.weights.shape == (3,) and abs(Z.T @ e / len(y)).max() < 1e-3 and abs(e.mean()) < 1e-3, "training has not converged"
+@check("The l2 penalty shrinks weights but not the intercept")
+def _():
+    y1 = np.array([1, 1, 1, 0] * 50); x1 = np.tile([[1.], [-1], [1], [-1]], (50, 1)); m = LogisticModel(l2=1000., rate=.001, steps=60000).fit(x1, y1); assert abs(m.weights[0]) < .01, f"weight was {m.weights[0]:.4f}"; assert m.intercept > .9, f"intercept was {m.intercept:.4f}"
+@check("Prediction does not learn from new rows")
+def _():
+    m = LogisticModel(steps=300).fit(X, y); all_rows = m.predict_proba(Xn); one = np.array([m.predict_proba(Xn[i:i + 1])[0] for i in range(20)]); assert all_rows.shape == (1000,) and np.allclose(all_rows[:20], one), "a row's score changes with the rows around it"
+    assert all_rows.std() > .05, "the scores barely change between applicants"
+@check("auc handles ties and a single class")
+def _():
+    assert close(auc([0, 0, 1, 1], [.1, .4, .35, .8]), .75); assert close(auc([0, 1, 0, 1], [1, 1, 1, 1]), .5); assert close(auc([1, 0, 1], [.5, .5, .9]), .75); raises(ValueError, auc, [1, 1], [.2, .3])
+@check("The model ranks new applicants well")
+def _():
+    a = auc(yn, LogisticModel().fit(X, y).predict_proba(Xn)); assert a > .74, f"AUC was {a:.3f}"
+@@solution model.py
+import numpy as np
+
+
+def sigmoid(z):
+    z = np.clip(np.asarray(z, dtype=float), -500, 500)
+    return 1 / (1 + np.exp(-z))
+
+
+class Scaler:
+    def fit(self, X):
+        X = np.asarray(X, dtype=float)
+        self.mean, spread = X.mean(axis=0), X.std(axis=0)
+        self.spread = np.where(spread == 0, 1, spread)
+        return self
+
+    def transform(self, X):
+        return (np.asarray(X, dtype=float) - self.mean) / self.spread
+
+
+class LogisticModel:
+    def __init__(self, rate=0.5, steps=2000, l2=0.0):
+        self.rate, self.steps, self.l2 = rate, steps, l2
+
+    def fit(self, X, y):
+        y = np.asarray(y, dtype=float)
+        self.scaler = Scaler().fit(X)
+        Z = self.scaler.transform(X)
+        weights, intercept, self.losses = np.zeros(Z.shape[1]), 0.0, []
+        for _ in range(self.steps):
+            z = Z @ weights + intercept
+            loss = np.mean(np.logaddexp(0, z) - y * z) + self.l2 / 2 * weights @ weights
+            self.losses.append(float(loss))
+            error = sigmoid(z) - y
+            weights = weights - self.rate * (Z.T @ error / len(y) + self.l2 * weights)
+            intercept -= self.rate * error.mean()
+        self.weights, self.intercept = weights, float(intercept)
+        return self
+
+    def predict_proba(self, X):
+        return sigmoid(self.scaler.transform(X) @ self.weights + self.intercept)
+
+
+def auc(y, score):
+    y, score = np.asarray(y), np.asarray(score, dtype=float)
+    good, bad = score[y == 1], score[y == 0]
+    if not len(good) or not len(bad):
+        raise ValueError("auc needs both classes")
+    gap = good[:, None] - bad[None, :]
+    return float(((gap > 0) + 0.5 * (gap == 0)).mean())
+@@lab delivery-zone-clusters
+title: Delivery Zone Clusters
+summary: Group addresses into delivery zones with a k-means you write yourself.
+track: Machine learning
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Logistics
+minutes: 65
+skills: NumPy, clustering, k-means
+team: Tidewater Parcels
+entry: main.py
+@@brief
+## Background
+Tidewater Parcels plans its vans by hand. It wants a first draft of delivery zones made from the map positions of today's addresses. Every depot must get the same zones from the same data, so the method cannot depend on luck.
+## Goal
+Complete `zones.py` with a repeatable k-means.
+## Requirements
+- `pick_starts(points, k)` returns `k` starting centres chosen without randomness. The first is the point closest to the mean of all points. Each next one is the point furthest from its nearest chosen centre. Ties go to the point that comes first.
+- `make_zones(points, k, max_rounds=100)` returns `(labels, centres)`. Repeat: give each point to its nearest centre (ties go to the lower number), then move each centre to the mean of its points. Stop when no label changes.
+- A centre that has no points stays where it is.
+- `labels` is an array of whole numbers and `centres` has the shape `(k, 2)`.
+- `total_distance(points, labels, centres)` returns the sum of straight-line distances from each point to its centre.
+- `k` below 1 or above the number of points raises `ValueError`.
+@@file main.py
+import numpy as np
+from zones import make_zones, total_distance
+
+if __name__ == "__main__":
+    rng = np.random.default_rng(4)
+    towns = [(2, 3), (9, 8), (3, 10)]
+    points = np.vstack([rng.normal(town, 0.8, (25, 2)) for town in towns])
+    for k in range(1, 6):
+        labels, centres = make_zones(points, k)
+        print(k, "zones, total distance", round(total_distance(points, labels, centres), 1), "sizes", np.bincount(labels, minlength=k))
+@@file zones.py
+import numpy as np
+
+
+def pick_starts(points, k):
+    # TODO
+    return np.asarray(points, dtype=float)[:k]
+
+
+def make_zones(points, k, max_rounds=100):
+    # TODO
+    points = np.asarray(points, dtype=float)
+    return np.zeros(len(points), dtype=int), np.zeros((k, 2))
+
+
+def total_distance(points, labels, centres):
+    # TODO
+    return 0.0
+@@tests
+import numpy as np
+from zones import pick_starts, make_zones, total_distance
+rng = np.random.default_rng(9); P = np.vstack([rng.normal(t, .5, (20, 2)) for t in [(0, 0), (10, 0), (0, 10)]])
+@check("The first start is the point closest to the middle")
+def _():
+    got = np.asarray(pick_starts([[0, 0], [4, 0], [10, 0]], 1)).tolist(); assert got == [[4, 0]], f"got {got}"
+@check("Later starts are the furthest points, first one on a tie")
+def _():
+    got = np.asarray(pick_starts([[-5, 0], [0, 0], [5, 0]], 3)).tolist(); assert got == [[0, 0], [-5, 0], [5, 0]], f"got {got}"
+@check("Three clear groups become three zones")
+def _():
+    labels, c = make_zones(P, 3); groups = [set(labels[i:i + 20].tolist()) for i in (0, 20, 40)]; assert all(len(s) == 1 for s in groups) and len(set.union(*groups)) == 3, "points from one town were split"; assert np.asarray(c).shape == (3, 2)
+@check("Every centre is the mean of its points at the end")
+def _():
+    labels, c = make_zones(P, 5); assert len(set(labels.tolist())) == 5, "expected 5 zones in use"
+    for i in range(5): assert np.allclose(c[i], P[labels == i].mean(0)), f"centre {i} is not the mean of its points"
+    assert (np.linalg.norm(P[:, None] - c[None], axis=2).argmin(1) == labels).all(), "a point is not with its nearest centre"
+@check("An unused centre stays in place without NaN")
+def _():
+    labels, c = make_zones([[1, 1], [1, 1], [1, 1]], 2); assert labels.tolist() == [0, 0, 0] and np.allclose(c, 1), f"got {labels} and {c}"
+@check("Total distance uses straight lines")
+def _():
+    got = total_distance([[0, 0], [3, 4]], [0, 0], [[0, 0]]); assert close(got, 5), f"got {got}"
+@check("The same data gives the same zones")
+def _():
+    a, b = make_zones(P, 4), make_zones(P.copy(), 4); assert (a[0] == b[0]).all() and len(set(a[0].tolist())) == 4
+@check("Impossible zone counts are refused")
+def _():
+    raises(ValueError, make_zones, P, 0); raises(ValueError, make_zones, P, 61)
+@@solution zones.py
+import numpy as np
+
+
+def _gaps(points, centres):
+    return np.linalg.norm(points[:, None] - centres[None], axis=2)
+
+
+def pick_starts(points, k):
+    points = np.asarray(points, dtype=float)
+    chosen = [int(np.linalg.norm(points - points.mean(axis=0), axis=1).argmin())]
+    while len(chosen) < k:
+        chosen.append(int(_gaps(points, points[chosen]).min(axis=1).argmax()))
+    return points[chosen]
+
+
+def make_zones(points, k, max_rounds=100):
+    points = np.asarray(points, dtype=float)
+    if k < 1 or k > len(points):
+        raise ValueError("k must be between 1 and the number of points")
+    centres = pick_starts(points, k).copy()
+    labels = _gaps(points, centres).argmin(axis=1)
+    for _ in range(max_rounds):
+        for i in range(k):
+            if (labels == i).any():
+                centres[i] = points[labels == i].mean(axis=0)
+        new = _gaps(points, centres).argmin(axis=1)
+        if (new == labels).all():
+            break
+        labels = new
+    return labels, centres
+
+
+def total_distance(points, labels, centres):
+    points, centres = np.asarray(points, dtype=float), np.asarray(centres, dtype=float)
+    return float(np.linalg.norm(points - centres[np.asarray(labels)], axis=1).sum())

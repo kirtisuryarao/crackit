@@ -1,0 +1,413 @@
+@@lab library-fine-report
+title: Library Fine Report
+summary: Write three queries that show late loans and what members owe.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Beginner
+type: Build
+industry: Education
+minutes: 35
+skills: joins, group by, dates
+team: Elmwood Library
+entry: late.sql
+@@brief
+## Background
+Elmwood Library lends books for 14 days and charges ₹2 for each day after that. The desk wants three small reports that it can run every morning. The database is SQLite.
+## Goal
+Complete `late.sql`, `owed.sql` and `never.sql`. Press Run to see the open file's result. For the reports, today is `2026-06-30`.
+## Requirements
+- `late.sql`: loans that are not returned and are more than 14 days old. Columns `member`, `title` and `days_late`. `days_late` is the whole days beyond 14. Most days late first, then by title.
+- `owed.sql`: columns `member` and `owed`. Add up the fines on every loan, returned or not. An unreturned loan is charged up to today. Show only members who owe something, highest first, then by member name.
+- `never.sql`: column `title`, for books that have never been borrowed, in alphabetical order.
+## Good to know
+`julianday('2026-06-30') - julianday(borrowed)` gives the number of days between two dates.
+@@file late.sql
+-- Loans that are late today: member, title, days_late
+SELECT 'TODO' AS member;
+@@file owed.sql
+-- What each member owes: member, owed
+SELECT 'TODO' AS member;
+@@file never.sql
+-- Books nobody has borrowed: title
+SELECT 'TODO' AS title;
+@@readonly schema.sql
+CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+CREATE TABLE loans (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members(id), book_id INTEGER NOT NULL REFERENCES books(id), borrowed TEXT NOT NULL, returned TEXT);
+@@readonly data.sql
+INSERT INTO members VALUES (1,'Asha'),(2,'Ben'),(3,'Chitra');
+INSERT INTO books VALUES (1,'River Maps'),(2,'Small Engines'),(3,'Night Trains'),(4,'A Field of Salt');
+INSERT INTO loans VALUES (1,1,1,'2026-06-01',NULL),(2,2,2,'2026-05-01','2026-05-20'),(3,1,3,'2026-06-20',NULL),(4,3,2,'2026-06-02','2026-06-16'),(5,2,1,'2026-05-02','2026-05-10');
+@@tests
+const more="INSERT INTO members VALUES (4,'Dev'),(5,'Abe');INSERT INTO books VALUES (5,'Zinc'),(6,'Aardvark'),(7,'Clay');INSERT INTO loans VALUES (10,4,5,'2026-06-15',NULL),(11,4,6,'2026-06-16',NULL),(12,5,5,'2026-06-01',NULL),(13,4,4,'2026-06-01','2026-06-30');";
+check('late.sql is right on the sample',()=>same(rows('late.sql'),[{member:'Asha',title:'River Maps',days_late:15}]));
+check('late.sql handles the 14 day edge and sorting',()=>same(rows('late.sql',more),[{member:'Asha',title:'River Maps',days_late:15},{member:'Abe',title:'Zinc',days_late:15},{member:'Dev',title:'Zinc',days_late:1}]));
+check('owed.sql is right on the sample',()=>same(rows('owed.sql'),[{member:'Asha',owed:30},{member:'Ben',owed:10}]));
+check('owed.sql adds several fines and sorts them',()=>same(rows('owed.sql',more),[{member:'Dev',owed:32},{member:'Abe',owed:30},{member:'Asha',owed:30},{member:'Ben',owed:10}]));
+check('never.sql is right on the sample',()=>same(rows('never.sql'),[{title:'A Field of Salt'}]));
+check('never.sql works with more books',()=>same(rows('never.sql',more),[{title:'Clay'}]));
+@@solution late.sql
+SELECT m.name AS member, b.title, CAST(julianday('2026-06-30') - julianday(l.borrowed) AS INTEGER) - 14 AS days_late
+FROM loans l
+JOIN members m ON m.id = l.member_id
+JOIN books b ON b.id = l.book_id
+WHERE l.returned IS NULL AND julianday('2026-06-30') - julianday(l.borrowed) > 14
+ORDER BY days_late DESC, b.title;
+@@solution owed.sql
+SELECT m.name AS member, SUM(MAX(0, CAST(julianday(COALESCE(l.returned, '2026-06-30')) - julianday(l.borrowed) AS INTEGER) - 14)) * 2 AS owed
+FROM loans l
+JOIN members m ON m.id = l.member_id
+GROUP BY m.id
+HAVING owed > 0
+ORDER BY owed DESC, member;
+@@solution never.sql
+SELECT title FROM books
+WHERE NOT EXISTS (SELECT 1 FROM loans WHERE loans.book_id = books.id)
+ORDER BY title;
+@@lab clinic-no-show-review
+title: Clinic No-show Review
+summary: Find where missed appointments cluster and which patients need a call.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Intermediate
+type: Build
+industry: Healthcare
+minutes: 50
+skills: window functions, conditional counts, SQL
+team: Riverside Clinic
+entry: rate.sql
+@@brief
+## Background
+Riverside Clinic loses about one visit in five because the patient does not come. The manager wants to know which doctors are affected most, and which patients should get a phone call. The database is SQLite.
+## Goal
+Complete `rate.sql`, `streaks.sql` and `next_visit.sql`.
+## Requirements
+- An appointment's `status` is `came`, `missed`, `cancelled` or `booked`.
+- `rate.sql`: columns `doctor`, `visits` and `missed_percent`. `visits` counts `came` and `missed` only. `missed_percent` is the share of those that were missed, rounded to 1 decimal. Leave out doctors with no such visits. Highest percent first, then by doctor.
+- `streaks.sql`: column `patient`, for patients whose two most recent appointments that are `came` or `missed` were both `missed`. Sort by patient. A patient with one such appointment does not count.
+- `next_visit.sql`: columns `patient` and `day`, the earliest `booked` appointment for each patient on or after `2026-07-01`. Include patients who have none, with an empty (NULL) `day`. Sort by day with the empty ones last, then by patient.
+- No patient has two appointments on the same day.
+@@file rate.sql
+-- doctor, visits, missed_percent
+SELECT 'TODO' AS doctor;
+@@file streaks.sql
+-- patients who missed their last two visits
+SELECT 'TODO' AS patient;
+@@file next_visit.sql
+-- patient, day
+SELECT 'TODO' AS patient;
+@@readonly schema.sql
+CREATE TABLE patients (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE appointments (id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id), doctor TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL);
+@@readonly data.sql
+INSERT INTO patients VALUES (1,'Farah'),(2,'Gita'),(3,'Hugo'),(4,'Ivan');
+INSERT INTO appointments VALUES
+(1,1,'Dr Bose','2026-05-01','came'),(2,1,'Dr Bose','2026-05-20','missed'),(3,1,'Dr Lin','2026-06-02','missed'),
+(4,2,'Dr Bose','2026-05-03','missed'),(5,2,'Dr Lin','2026-05-19','came'),(6,2,'Dr Lin','2026-07-04','booked'),
+(7,3,'Dr Lin','2026-06-11','cancelled'),(8,3,'Dr Lin','2026-06-15','came'),(9,1,'Dr Bose','2026-07-02','booked'),(10,1,'Dr Lin','2026-07-20','booked'),(11,3,'Dr Rey','2026-06-20','cancelled');
+@@tests
+const more="INSERT INTO patients VALUES (5,'Abel'),(6,'Zara');INSERT INTO appointments VALUES (20,5,'Dr Rey','2026-06-01','missed'),(21,5,'Dr Rey','2026-06-10','cancelled'),(22,5,'Dr Rey','2026-06-20','missed'),(23,6,'Dr Rey','2026-06-20','missed'),(24,6,'Dr Rey','2026-06-30','booked'),(25,4,'Dr Bose','2026-01-01','missed'),(26,4,'Dr Bose','2026-01-02','missed'),(27,4,'Dr Bose','2026-01-03','came'),(28,5,'Dr Rey','2026-07-02','booked');";
+check('rate.sql is right on the sample',()=>same(rows('rate.sql'),[{doctor:'Dr Bose',visits:3,missed_percent:66.7},{doctor:'Dr Lin',visits:3,missed_percent:33.3}]));
+check('rate.sql works with more visits',()=>same(rows('rate.sql',more),[{doctor:'Dr Rey',visits:3,missed_percent:100},{doctor:'Dr Bose',visits:6,missed_percent:66.7},{doctor:'Dr Lin',visits:3,missed_percent:33.3}]));
+check('streaks.sql is right on the sample',()=>same(rows('streaks.sql'),[{patient:'Farah'}]));
+check('streaks.sql skips cancelled visits and old streaks',()=>same(rows('streaks.sql',more),[{patient:'Abel'},{patient:'Farah'}]));
+check('next_visit.sql is right on the sample',()=>same(rows('next_visit.sql'),[{patient:'Farah',day:'2026-07-02'},{patient:'Gita',day:'2026-07-04'},{patient:'Hugo',day:null},{patient:'Ivan',day:null}]));
+check('next_visit.sql ignores days before July',()=>same(rows('next_visit.sql',more).map(r=>[r.patient,r.day]),[['Abel','2026-07-02'],['Farah','2026-07-02'],['Gita','2026-07-04'],['Hugo',null],['Ivan',null],['Zara',null]]));
+@@solution rate.sql
+SELECT doctor, COUNT(*) AS visits, ROUND(100.0 * SUM(status = 'missed') / COUNT(*), 1) AS missed_percent
+FROM appointments
+WHERE status IN ('came', 'missed')
+GROUP BY doctor
+ORDER BY missed_percent DESC, doctor;
+@@solution streaks.sql
+WITH recent AS (
+  SELECT patient_id, status, ROW_NUMBER() OVER (PARTITION BY patient_id ORDER BY day DESC) AS place
+  FROM appointments
+  WHERE status IN ('came', 'missed')
+)
+SELECT p.name AS patient
+FROM recent r
+JOIN patients p ON p.id = r.patient_id
+WHERE r.place <= 2
+GROUP BY p.id
+HAVING COUNT(*) = 2 AND SUM(r.status = 'missed') = 2
+ORDER BY patient;
+@@solution next_visit.sql
+SELECT p.name AS patient, MIN(a.day) AS day
+FROM patients p
+LEFT JOIN appointments a ON a.patient_id = p.id AND a.status = 'booked' AND a.day >= '2026-07-01'
+GROUP BY p.id
+ORDER BY day IS NULL, day, patient;
+@@lab warehouse-stock-ledger
+title: Warehouse Stock Ledger
+summary: Repair a stock report and work out when each item first ran short.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Advanced
+type: Repair
+industry: Warehousing
+minutes: 60
+skills: running totals, window functions, debugging
+team: Kestrel Storage
+entry: ledger.sql
+@@brief
+## Background
+Kestrel Storage records every stock movement as a plus or a minus. The ledger report shows the wrong balance whenever two movements happen on the same day, and items that never moved are missing from the stock list. The database is SQLite.
+## Goal
+Repair `ledger.sql` and `stock.sql`, then write `short.sql`.
+## Requirements
+- `ledger.sql`: columns `item`, `day`, `change` and `balance`. One row per movement with the balance just after it. Movements on the same day happen in order of `id`. Sort by item name, then in the order they happened.
+- `stock.sql`: columns `item` and `stock`, with every item. An item with no movements has a stock of 0. Sort by item name.
+- `short.sql`: columns `item`, `day` and `balance`, for the first movement that took each item below its `minimum`. Leave out items that never went below it. Sort by day, then item name. Only movements count, so an item that has not moved is not listed.
+@@file ledger.sql
+SELECT i.name AS item, m.day, m.change,
+  SUM(m.change) OVER (PARTITION BY i.id ORDER BY m.day) AS balance
+FROM movements m
+JOIN items i ON i.id = m.item_id
+ORDER BY i.name, m.day;
+@@file stock.sql
+SELECT i.name AS item, SUM(m.change) AS stock
+FROM items i
+JOIN movements m ON m.item_id = i.id
+GROUP BY i.id
+ORDER BY i.name;
+@@file short.sql
+-- item, day, balance
+SELECT 'TODO' AS item;
+@@readonly schema.sql
+CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, minimum INTEGER NOT NULL);
+CREATE TABLE movements (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id), day TEXT NOT NULL, change INTEGER NOT NULL);
+@@readonly data.sql
+INSERT INTO items VALUES (1,'Tape',20),(2,'Boxes',50),(3,'Labels',10);
+INSERT INTO movements VALUES (1,1,'2026-02-01',60),(2,1,'2026-02-03',-45),(3,1,'2026-02-03',30),(4,2,'2026-02-02',100),(5,2,'2026-02-04',-40),(6,1,'2026-02-05',-40);
+@@tests
+const more="INSERT INTO items VALUES (4,'Crates',5);INSERT INTO movements VALUES (10,4,'2026-02-09',3),(11,4,'2026-02-08',9),(12,4,'2026-02-10',-9),(13,2,'2026-02-03',-55),(14,3,'2026-02-03',10);";
+check('ledger.sql gives each movement its own balance',()=>same(rows('ledger.sql'),[{item:'Boxes',day:'2026-02-02',change:100,balance:100},{item:'Boxes',day:'2026-02-04',change:-40,balance:60},{item:'Tape',day:'2026-02-01',change:60,balance:60},{item:'Tape',day:'2026-02-03',change:-45,balance:15},{item:'Tape',day:'2026-02-03',change:30,balance:45},{item:'Tape',day:'2026-02-05',change:-40,balance:5}]));
+check('ledger.sql follows days before ids',()=>same(rows('ledger.sql',more).filter(r=>r.item==='Crates').map(r=>r.balance),[9,12,3]));
+check('stock.sql lists every item',()=>same(rows('stock.sql'),[{item:'Boxes',stock:60},{item:'Labels',stock:0},{item:'Tape',stock:5}]));
+check('stock.sql works with more movements',()=>same(rows('stock.sql',more).map(r=>r.stock),[5,3,10,5]));
+check('short.sql finds the first shortage',()=>same(rows('short.sql'),[{item:'Tape',day:'2026-02-03',balance:15}]));
+check('short.sql works with more movements',()=>same(rows('short.sql',more),[{item:'Boxes',day:'2026-02-03',balance:45},{item:'Tape',day:'2026-02-03',balance:15},{item:'Crates',day:'2026-02-10',balance:3}]));
+@@solution ledger.sql
+SELECT i.name AS item, m.day, m.change,
+  SUM(m.change) OVER (PARTITION BY i.id ORDER BY m.day, m.id ROWS UNBOUNDED PRECEDING) AS balance
+FROM movements m
+JOIN items i ON i.id = m.item_id
+ORDER BY i.name, m.day, m.id;
+@@solution stock.sql
+SELECT i.name AS item, COALESCE(SUM(m.change), 0) AS stock
+FROM items i
+LEFT JOIN movements m ON m.item_id = i.id
+GROUP BY i.id
+ORDER BY i.name;
+@@solution short.sql
+WITH ledger AS (
+  SELECT m.id, m.item_id, m.day, SUM(m.change) OVER (PARTITION BY m.item_id ORDER BY m.day, m.id ROWS UNBOUNDED PRECEDING) AS balance
+  FROM movements m
+), below AS (
+  SELECT i.name AS item, l.day, l.balance, ROW_NUMBER() OVER (PARTITION BY l.item_id ORDER BY l.day, l.id) AS place
+  FROM ledger l
+  JOIN items i ON i.id = l.item_id
+  WHERE l.balance < i.minimum
+)
+SELECT item, day, balance FROM below WHERE place = 1 ORDER BY day, item;
+@@lab airport-parking-bill
+title: Airport Parking Bill
+summary: Work out parking bills in Java, with free minutes and a daily cap.
+track: Back end
+language: Java
+runtime: java
+difficulty: Intermediate
+type: Build
+industry: Travel
+minutes: 50
+skills: Java classes, rules, testing edges
+team: Skylane Airport
+entry: Main.java
+stdin: car 95
+@@brief
+## Background
+Skylane Airport changed its parking prices and the old meters cannot follow the new rules. The ticket machine sends one line per vehicle and prints what comes back.
+## Goal
+Complete `Tariff.java`. `Main.java` already reads the input. Type lines such as `car 95` in the Program input box, then press Run.
+## Requirements
+- Each input line has a vehicle and the whole minutes it stayed.
+- The first 15 minutes are free. A stay of 15 minutes or less costs 0. A longer stay is charged from the first minute.
+- A started hour counts as a full hour. A car pays 60 an hour, a bike 20 and a van 90.
+- Any 24 hours never cost more than 8 hours. So 24 hours for a car costs 480, and 25 hours costs 540.
+- Print the bill as a whole number, one line per input line.
+- For an unknown vehicle or a negative time, `bill` throws `IllegalArgumentException`. `Main` then prints `invalid`.
+@@file Main.java
+import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        Tariff tariff = new Tariff();
+        Scanner in = new Scanner(System.in);
+        while (in.hasNext()) {
+            String vehicle = in.next();
+            long minutes = in.nextLong();
+            try {
+                System.out.println(tariff.bill(vehicle, minutes));
+            } catch (IllegalArgumentException problem) {
+                System.out.println("invalid");
+            }
+        }
+    }
+}
+@@file Tariff.java
+public class Tariff {
+    public long bill(String vehicle, long minutes) {
+        // TODO
+        return -1;
+    }
+}
+@@cases
+[{"name":"Short stays are free","input":"car 0\nbike 15\nvan 1","expected":"0\n0\n0"},
+{"name":"Longer stays are charged from the first minute","input":"car 16\nbike 60\nvan 61","expected":"60\n20\n180"},
+{"name":"The daily cap is 8 hours","input":"car 480\ncar 481\ncar 1440","expected":"480\n480\n480"},
+{"name":"Hours after a full day are added","input":"car 1441\ncar 1500\nbike 2000\nvan 4320","expected":"540\n540\n320\n2160"},
+{"name":"Unknown vehicles and negative times are invalid","input":"boat 30\ncar -5\nbike 16","expected":"invalid\ninvalid\n20"},
+{"name":"Very long stays do not overflow","input":"van 144000000000","expected":"72000000000"}]
+@@solution Tariff.java
+import java.util.Map;
+
+public class Tariff {
+    private static final Map<String, Integer> HOURLY = Map.of("car", 60, "bike", 20, "van", 90);
+    private static final long DAY = 24 * 60;
+
+    public long bill(String vehicle, long minutes) {
+        Integer rate = HOURLY.get(vehicle);
+        if (rate == null || minutes < 0) throw new IllegalArgumentException("unknown vehicle or time");
+        if (minutes <= 15) return 0;
+        long days = minutes / DAY;
+        long hours = (minutes % DAY + 59) / 60;
+        return (days * 8 + Math.min(hours, 8)) * rate;
+    }
+}
+@@lab flight-recorder-buffer
+title: Drone Flight Recorder
+summary: Repair a C++ ring buffer that loses the newest readings.
+track: Systems
+language: C++
+runtime: cpp
+difficulty: Intermediate
+type: Repair
+industry: Aerospace
+minutes: 45
+skills: C++, ring buffer, debugging
+team: Swiftwing Drones
+entry: main.cpp
+stdin: 3 add 5 add 9 add 1 add 7 show max
+@@brief
+## Background
+A Swiftwing drone keeps its last few height readings in a small fixed buffer. After a crash the newest readings were missing, because the buffer stops accepting data when it is full.
+## Goal
+Repair `recorder.h`. `main.cpp` reads commands. Type them in the Program input box, then press Run.
+## Requirements
+- The first number in the input is the buffer size, from 1 to 1000.
+- `add 5` stores a reading. When the buffer is full, the oldest one is replaced.
+- `show` prints the stored readings from oldest to newest with one space between them, or `empty`.
+- `max` prints the largest stored reading, or `empty`. Readings can be negative.
+- `clear` removes everything.
+- `add` must not move the other readings. 200,000 adds have to finish within the 5 second limit.
+@@file main.cpp
+#include <iostream>
+#include <string>
+#include "recorder.h"
+
+int main() {
+    int size;
+    std::cin >> size;
+    Recorder recorder(size);
+    std::string command;
+    while (std::cin >> command) {
+        if (command == "add") {
+            int value;
+            std::cin >> value;
+            recorder.add(value);
+        } else if (command == "clear") {
+            recorder.clear();
+        } else if (recorder.count() == 0) {
+            std::cout << "empty\n";
+        } else if (command == "max") {
+            std::cout << recorder.max() << "\n";
+        } else {
+            for (int i = 0; i < recorder.count(); i++) std::cout << (i ? " " : "") << recorder.at(i);
+            std::cout << "\n";
+        }
+    }
+}
+@@file recorder.h
+#pragma once
+#include <vector>
+
+class Recorder {
+    std::vector<int> data;
+    int used = 0;
+
+public:
+    explicit Recorder(int size) : data(size) {}
+
+    void add(int value) {
+        if (used < (int)data.size()) data[used++] = value;
+    }
+
+    int count() const { return used; }
+
+    // The reading at position i, where 0 is the oldest.
+    int at(int i) const { return data[i]; }
+
+    int max() const {
+        int best = 0;
+        for (int i = 0; i < used; i++)
+            if (data[i] > best) best = data[i];
+        return best;
+    }
+
+    void clear() { used = 1; }
+};
+@@cases
+[{"name":"Readings come back oldest first","input":"3 add 5 add 9 show","expected":"5 9"},
+{"name":"A full buffer replaces the oldest reading","input":"3 add 5 add 9 add 1 add 7 show add 2 add 4 add 6 show","expected":"9 1 7\n2 4 6"},
+{"name":"The largest reading ignores replaced values","input":"2 add 90 add 3 add 4 max","expected":"4"},
+{"name":"Negative readings have the right maximum","input":"4 add -8 add -3 add -20 max","expected":"-3"},
+{"name":"clear empties the buffer","input":"2 add 1 add 2 add 3 clear show max add 8 show","expected":"empty\nempty\n8"},
+{"name":"A buffer of one keeps the newest","input":"1 show add 1 add 2 show max","expected":"empty\n2\n2"},
+{"name":"200,000 adds finish in time","repeat":{"before":"1000","text":" add 7","times":200000,"after":" max"},"expected":"7"}]
+@@solution recorder.h
+#pragma once
+#include <algorithm>
+#include <vector>
+
+class Recorder {
+    std::vector<int> data;
+    int used = 0;
+    int start = 0;  // where the oldest reading is
+
+public:
+    explicit Recorder(int size) : data(size) {}
+
+    void add(int value) {
+        int size = (int)data.size();
+        data[(start + used) % size] = value;
+        if (used < size) used++;
+        else start = (start + 1) % size;
+    }
+
+    int count() const { return used; }
+
+    // The reading at position i, where 0 is the oldest.
+    int at(int i) const { return data[(start + i) % data.size()]; }
+
+    int max() const {
+        int best = at(0);
+        for (int i = 1; i < used; i++) best = std::max(best, at(i));
+        return best;
+    }
+
+    void clear() { used = start = 0; }
+};

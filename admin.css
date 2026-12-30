@@ -1,0 +1,46 @@
+.admin-app [hidden]{display:none!important}
+.admin-app .nav button{padding:10px 14px}
+.admin-app .breadcrumb{white-space:nowrap}
+.admin-app td{font-size:14px;color:#4d6460}
+.admin-app th{font-size:13px;color:#5f776f}
+.admin-app td small,.admin-app .panel small{display:block;font-size:13px;color:#5f776f;margin-top:4px;line-height:1.5}
+.admin-app .subtitle{font-size:14px;color:#5f776f}
+.admin-app .stat-top,.admin-app .stat-bottom{font-size:13px;color:#5f776f}
+.admin-app .pill{font-size:13px;color:#4d5f5a}
+.admin-app .pill.green{color:#226e50}.admin-app .pill.orange{color:#815a14}.admin-app .pill.red{background:#fbeae7;color:#9c3a2d}.admin-app .pill.blue{color:#355f94}
+.admin-app .text-btn{font-size:14px;color:#00776f}
+.admin-app .notice{font-size:14px;color:#46615a;line-height:1.6}
+.admin-app .form-grid label,.admin-app fieldset legend{font-size:14px;color:#3f5a54}
+.admin-app .form-grid label small,.admin-app .hint{display:block;font-size:13px;color:#5f776f;margin-top:6px;line-height:1.5}
+.admin-app dialog{width:680px}
+.admin-app .modal-head h2{margin:0;font:700 18px Manrope,Arial,sans-serif}
+.admin-app fieldset{border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:18px 0 0;min-width:0}
+.admin-app .panel-head h2{font-size:15px}
+.admin-app .panel-body{padding:0 22px 22px}
+.admin-app .tabs{margin-bottom:22px;padding:0;overflow-x:auto}
+.admin-app .tabs button{font-size:14px;color:#5f776f;white-space:nowrap}
+.admin-app .tabs button.active{color:#00776f;font-weight:700}
+.admin-app .toolbar{flex-wrap:wrap;justify-content:flex-start}
+.admin-app .toolbar select{font-size:14px}
+.admin-app .actions{display:flex;gap:14px;justify-content:flex-end;flex-wrap:wrap}
+.admin-app .empty{padding:44px 24px;font-size:14px;color:#5f776f;line-height:1.7}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;max-height:230px;overflow:auto}
+.checks label,.switch{display:flex!important;align-items:flex-start;gap:10px;padding:7px 0;font-size:14px!important;color:#3f5a54;line-height:1.45}
+.checks input,.switch input{width:auto!important;margin:2px 0 0!important;flex:none}
+.switch{border-bottom:1px solid var(--line);padding:12px 0}.switch:last-of-type{border:0}
+.switch b{display:block;font-weight:600}
+.attention{list-style:none;margin:0;padding:0}.attention li{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:13px 22px;border-top:1px solid var(--line);font-size:14px}
+.log{list-style:none;margin:0;padding:0}.log li{padding:13px 22px;border-top:1px solid var(--line);font-size:14px;line-height:1.5}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
+.creds{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:14px}.creds code{font-size:14px;background:#eef4f2;padding:3px 7px;border-radius:5px;user-select:all}
+.form-error{color:#9c3a2d;font-size:14px;line-height:1.6;margin:14px 0 0}.form-error:empty{display:none}
+.danger{color:#9c3a2d!important}
+.bars{padding:0 22px 22px}.bars div.row{display:grid;grid-template-columns:minmax(120px,240px) 1fr 48px;gap:14px;align-items:center;font-size:14px;padding:7px 0}.bars .progress{margin:0}
+.case{display:grid;grid-template-columns:1fr 1fr auto auto;gap:10px;align-items:end;margin-bottom:10px}.case label{font-size:13px!important}.case input[type=checkbox]{width:auto!important}
+textarea.code{font:13px/1.5 ui-monospace,Consolas,monospace!important;white-space:pre;overflow:auto}
+.setup-card{max-width:480px;margin:8vh auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:32px}.setup-card .brand{padding:0;margin-bottom:26px}.setup-card h1{font-size:23px}.setup-card label{display:block;margin-top:18px;font-size:14px}.setup-card input{display:block;width:100%;margin-top:7px}.setup-card .primary{margin-top:22px;width:100%}
+@media(max-width:1000px){.two{grid-template-columns:1fr}}
+@media(max-width:760px){.checks{grid-template-columns:1fr}.admin-app .header-actions .text-btn{white-space:nowrap}.admin-app .demo-label,.admin-app .header-divider,.admin-app .avatar{display:none}.case{grid-template-columns:1fr 1fr}.bars div.row{grid-template-columns:1fr 90px 42px}.setup-card{margin:20px}.admin-app .search{width:100%}}
+.two>*,.two>*>*{min-width:0}
+.admin-app td b{font-size:14px}
+.log li{overflow-wrap:anywhere}

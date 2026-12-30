@@ -1,0 +1,15 @@
+data/
+node_modules/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.webm
+*.wav
+*.ogg
+*.mp4
+*.log
+test-output/

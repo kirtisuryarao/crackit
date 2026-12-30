@@ -1,0 +1,1861 @@
+@@lab hostel-water-meters
+title: Hostel Water Meter Readings
+summary: Turn running meter readings into daily water use, even after a meter is replaced.
+track: Data analytics
+language: Python
+runtime: python-ds
+difficulty: Beginner
+type: Build
+industry: Housing
+minutes: 35
+skills: pandas, group by, differences
+team: Banyan Hostel
+entry: main.py
+@@brief
+## Background
+Each block of Banyan Hostel has a water meter that only counts up. The caretaker writes the number down every evening. The warden wants litres used per day, and a list of days that look like a leak.
+## Goal
+Complete `water.py` so that `python main.py` prints daily use and likely leaks.
+## Requirements
+- `daily_use(readings)` takes the columns `block`, `date` and `meter`. It returns `block`, `date` and `used`, sorted by block, then date.
+- `used` is the reading minus the previous reading of the same block. A block's first reading has no use, so leave that row out.
+- When a reading is lower than the one before it, the meter was replaced and started from 0. The use is then the new reading itself.
+- `leaks(use, times=2)` returns the rows where `used` is more than `times` the median use of that block, in the same order.
+- Rows can arrive in any order. Do not change the frame you are given.
+@@file main.py
+import pandas as pd
+from water import daily_use, leaks
+
+if __name__ == "__main__":
+    use = daily_use(pd.read_csv("meters.csv"))
+    print(use.to_string(index=False))
+    print("\nLikely leaks")
+    print(leaks(use).to_string(index=False))
+@@file water.py
+import pandas as pd
+
+
+def daily_use(readings):
+    # TODO: compare each reading with the one before it in the same block
+    return readings.rename(columns={"meter": "used"})
+
+
+def leaks(use, times=2):
+    # TODO
+    return use
+@@readonly meters.csv
+block,date,meter
+A,2026-05-01,10200
+B,2026-05-01,880
+A,2026-05-02,10650
+B,2026-05-02,1290
+A,2026-05-03,11080
+B,2026-05-03,380
+A,2026-05-04,12600
+B,2026-05-04,800
+A,2026-05-05,13020
+@@tests
+import pandas as pd
+from water import daily_use, leaks
+def make(*rows): return pd.DataFrame(rows, columns=["block", "date", "meter"])
+@check("Use is the difference within one block")
+def _():
+    got = daily_use(make(["A", "2026-01-01", 10], ["B", "2026-01-01", 500], ["A", "2026-01-02", 25], ["B", "2026-01-02", 540])); assert list(got.columns) == ["block", "date", "used"], f"columns were {list(got.columns)}"; assert got["used"].tolist() == [15, 40], f"use was {got['used'].tolist()}"
+@check("The first reading of each block is left out")
+def _():
+    assert len(daily_use(make(["A", "2026-01-01", 10], ["B", "2026-01-01", 5]))) == 0
+@check("A replaced meter starts from zero")
+def _():
+    got = daily_use(make(["A", "2026-01-01", 900], ["A", "2026-01-02", 30], ["A", "2026-01-03", 70]))["used"].tolist(); assert got == [30, 40], f"use was {got}"
+@check("Rows can arrive in any order")
+def _():
+    f = make(["B", "2026-01-02", 9], ["A", "2026-01-03", 30], ["A", "2026-01-01", 10], ["B", "2026-01-01", 2], ["A", "2026-01-02", 15]); keep = f.copy(); got = daily_use(f); assert list(zip(got["block"], got["used"])) == [("A", 5), ("A", 15), ("B", 7)], f"got {list(zip(got['block'], got['used']))}"; pd.testing.assert_frame_equal(f, keep)
+@check("Leaks are judged against the block's own median")
+def _():
+    use = pd.DataFrame({"block": list("AAABBB"), "date": list("123123"), "used": [10, 21, 10, 100, 200, 100]}); got = leaks(use); assert list(zip(got["block"], got["used"])) == [("A", 21)], f"got {list(zip(got['block'], got['used']))}"; assert len(leaks(use, times=1.5)) == 2
+@check("The sample shows one leak")
+def _():
+    got = leaks(daily_use(pd.read_csv("meters.csv"))); assert got[["block", "date"]].values.tolist() == [["A", "2026-05-04"]], f"got {got.values.tolist()}"
+@@solution water.py
+import pandas as pd
+
+
+def daily_use(readings):
+    data = readings.sort_values(["block", "date"]).reset_index(drop=True)
+    before = data.groupby("block")["meter"].shift()
+    change = data["meter"] - before
+    data["used"] = change.where(change >= 0, data["meter"])
+    data = data[before.notna()].reset_index(drop=True)
+    return data[["block", "date", "used"]]
+
+
+def leaks(use, times=2):
+    usual = use.groupby("block")["used"].transform("median")
+    return use[use["used"] > times * usual].reset_index(drop=True)
+@@lab bookshop-order-match
+title: Bookshop Order Match-up
+summary: Join orders to customers and account for every row that does not match.
+track: Data analytics
+language: Python
+runtime: python-ds
+difficulty: Beginner
+type: Build
+industry: Retail
+minutes: 35
+skills: pandas, merge, data quality
+team: Paper Lantern Books
+entry: main.py
+@@brief
+## Background
+Paper Lantern Books keeps orders in one file and customers in another. Someone joined them last month and the total sales went down, because orders without a customer record vanished.
+## Goal
+Complete `match.py` so no order is ever lost without anyone noticing.
+## Requirements
+- Emails are the only link between the files. Compare them without spaces around them and ignoring capital letters.
+- `join(orders, customers)` returns one row per order, in the original order, with the columns `order_id`, `email` (tidied), `amount` and `city`. An order without a customer has the city `Unknown`.
+- If a customer appears more than once, use the last record. Orders must never be repeated.
+- `by_city(joined)` returns `city`, `orders` and `sales`, sorted by sales from high to low, then by city.
+- `quiet(orders, customers)` returns a sorted list of tidied customer emails that have no order.
+@@file main.py
+import pandas as pd
+from match import join, by_city, quiet
+
+if __name__ == "__main__":
+    orders, customers = pd.read_csv("orders.csv"), pd.read_csv("customers.csv")
+    joined = join(orders, customers)
+    print(joined.to_string(index=False))
+    print(by_city(joined).to_string(index=False))
+    print("No orders yet:", quiet(orders, customers))
+    print("Sales before and after:", orders["amount"].sum(), joined["amount"].sum())
+@@file match.py
+import pandas as pd
+
+
+def join(orders, customers):
+    # TODO: this loses orders and repeats others
+    return orders.merge(customers, on="email")
+
+
+def by_city(joined):
+    # TODO
+    return pd.DataFrame(columns=["city", "orders", "sales"])
+
+
+def quiet(orders, customers):
+    # TODO
+    return []
+@@readonly orders.csv
+order_id,email,amount
+101,asha@example.com,450
+102, Ben@Example.com,300
+103,guest@example.com,120
+104,ASHA@example.com,80
+@@readonly customers.csv
+email,city
+asha@example.com,Pune
+ben@example.com,Surat
+asha@example.com,Nashik
+dev@example.com ,Goa
+@@tests
+import pandas as pd
+from match import join, by_city, quiet
+O = lambda *r: pd.DataFrame(r, columns=["order_id", "email", "amount"])
+C = lambda *r: pd.DataFrame(r, columns=["email", "city"])
+@check("Emails match despite spaces and capitals")
+def _():
+    got = join(O([1, " A@X.com ", 5]), C(["a@x.COM", "Pune"])); assert got[["email", "city"]].values.tolist() == [["a@x.com", "Pune"]], f"got {got.values.tolist()}"
+@check("Orders without a customer are kept as Unknown")
+def _():
+    got = join(O([2, "z@x", 5], [1, "a@x", 7]), C(["a@x", "Pune"])); assert list(got.columns) == ["order_id", "email", "amount", "city"], f"columns were {list(got.columns)}"; assert got[["order_id", "city"]].values.tolist() == [[2, "Unknown"], [1, "Pune"]], f"got {got.values.tolist()}"
+@check("Repeated customers do not repeat orders")
+def _():
+    got = join(O([1, "a@x", 5]), C(["a@x", "Pune"], ["A@x", "Goa"])); assert got["city"].tolist() == ["Goa"], f"cities were {got['city'].tolist()}"
+@check("City totals are sorted by sales, then name")
+def _():
+    got = by_city(join(O([1, "a", 5], [2, "b", 9], [3, "a", 4], [4, "c", 20]), C(["a", "Pune"], ["b", "Goa"]))); assert got.values.tolist() == [["Unknown", 1, 20], ["Goa", 1, 9], ["Pune", 2, 9]], f"got {got.values.tolist()}"
+@check("Customers without orders are listed once")
+def _():
+    got = quiet(O([1, "B@x", 5]), C(["d@x", "P"], ["b@x", "P"], ["a@x ", "P"], ["D@x", "Q"])); assert list(got) == ["a@x", "d@x"], f"got {got}"
+@check("The sample keeps every rupee")
+def _():
+    o = pd.read_csv("orders.csv"); keep = o.copy(); got = join(o, pd.read_csv("customers.csv")); assert got["amount"].sum() == 950 and got["city"].tolist() == ["Nashik", "Surat", "Unknown", "Nashik"], f"got {got.values.tolist()}"; pd.testing.assert_frame_equal(o, keep)
+@@solution match.py
+import pandas as pd
+
+
+def _tidy(frame):
+    return frame.assign(email=frame["email"].str.strip().str.lower())
+
+
+def join(orders, customers):
+    people = _tidy(customers).drop_duplicates("email", keep="last")
+    joined = _tidy(orders).merge(people[["email", "city"]], on="email", how="left")
+    joined["city"] = joined["city"].fillna("Unknown")
+    return joined[["order_id", "email", "amount", "city"]]
+
+
+def by_city(joined):
+    table = joined.groupby("city", as_index=False).agg(orders=("order_id", "size"), sales=("amount", "sum"))
+    return table.sort_values(["sales", "city"], ascending=[False, True]).reset_index(drop=True)
+
+
+def quiet(orders, customers):
+    return sorted(set(_tidy(customers)["email"]) - set(_tidy(orders)["email"]))
+@@lab fair-exam-scaling
+title: Fair Exam Scaling
+summary: Compare students marked by strict and generous examiners on one scale.
+track: Data science
+language: Python
+runtime: python-ds
+difficulty: Beginner
+type: Build
+industry: Education
+minutes: 40
+skills: pandas, standard scores, ranking
+team: Westbrook College
+entry: main.py
+@@brief
+## Background
+Three examiners at Westbrook College marked different students. One is strict and one is generous, so raw marks are not a fair way to choose the prize winners.
+## Goal
+Complete `scaling.py` so marks are compared with others from the same examiner.
+## Requirements
+- `scale(marks)` takes `student`, `examiner` and `mark`. It returns a copy, in the same order, with two more columns.
+- `score` is the mark minus the examiner's mean, divided by the examiner's standard deviation, rounded to 3 decimals. Use the population standard deviation (`ddof=0`).
+- When all of an examiner's marks are equal, `score` is 0.
+- `place` ranks students by the rounded score, highest first. Equal scores share the best place and the next place is skipped, such as 1, 2, 2, 4. Places are whole numbers.
+- A student without a mark has an empty score and an empty place, and does not affect anyone else.
+- `winners(scaled, count)` returns the names of students whose place is `count` or better, ordered by place, then name.
+@@file main.py
+import pandas as pd
+from scaling import scale, winners
+
+if __name__ == "__main__":
+    scaled = scale(pd.read_csv("marks.csv"))
+    print(scaled.to_string(index=False))
+    print("Prizes:", winners(scaled, 3))
+@@file scaling.py
+import pandas as pd
+
+
+def scale(marks):
+    # TODO
+    return marks.assign(score=marks["mark"], place=0)
+
+
+def winners(scaled, count):
+    # TODO
+    return []
+@@readonly marks.csv
+student,examiner,mark
+Asha,Strict,52
+Ben,Strict,61
+Chitra,Strict,46
+Dev,Generous,88
+Esha,Generous,91
+Farid,Generous,79
+Gita,Generous,
+Hari,Fair,70
+Isha,Fair,70
+@@tests
+import pandas as pd
+from scaling import scale, winners
+def make(*rows): return pd.DataFrame(rows, columns=["student", "examiner", "mark"])
+S = lambda: pd.read_csv("marks.csv")
+@check("Scores use the examiner's own mean and spread")
+def _():
+    got = scale(make(["a", "x", 10], ["b", "y", 50], ["c", "x", 20], ["d", "y", 90]))["score"].tolist(); assert got == [-1, -1, 1, 1], f"scores were {got}"
+@check("Equal marks score zero")
+def _():
+    got = scale(make(["a", "x", 70], ["b", "x", 70], ["c", "y", 9]))["score"].tolist(); assert got == [0, 0, 0], f"scores were {got}"
+@check("Shared places skip the next one")
+def _():
+    got = scale(make(["a", "x", 1], ["b", "x", 3], ["c", "y", 1], ["d", "y", 3]))["place"].tolist(); assert got == [3, 1, 3, 1], f"places were {got}"
+@check("A missing mark stays empty and changes nothing else")
+def _():
+    a, b = scale(S()), scale(S().dropna()); assert pd.isna(a["score"][6]) and pd.isna(a["place"][6]); assert a.drop(index=6)["score"].tolist() == b["score"].tolist() and a.drop(index=6)["place"].tolist() == b["place"].tolist()
+@check("The sample scores are right and the input is unchanged")
+def _():
+    f = S(); keep = f.copy(); got = scale(f)["score"].dropna().tolist(); assert got == [-0.162, 1.298, -1.136, 0.392, 0.981, -1.373, 0, 0], f"scores were {got}"; pd.testing.assert_frame_equal(f, keep)
+@check("Winners come in order of place, then name")
+def _():
+    got = winners(scale(S()), 3); assert list(got) == ["Ben", "Esha", "Dev"], f"got {got}"; got = winners(scale(S()), 4); assert list(got) == ["Ben", "Esha", "Dev", "Hari", "Isha"], f"got {got}"
+@@solution scaling.py
+import pandas as pd
+
+
+def scale(marks):
+    group = marks.groupby("examiner")["mark"]
+    spread = group.transform(lambda m: m.std(ddof=0))
+    score = (marks["mark"] - group.transform("mean")) / spread.where(spread > 0, 1)
+    score = score.round(3) + 0.0
+    return marks.assign(score=score, place=score.rank(ascending=False, method="min").astype("Int64"))
+
+
+def winners(scaled, count):
+    best = scaled[scaled["place"].fillna(len(scaled) + count + 1) <= count]
+    return best.sort_values(["place", "student"])["student"].tolist()
+@@lab bus-delay-report
+title: City Bus Delay Report
+summary: Replace a misleading average with medians, percentiles and an on-time rate.
+track: Data analytics
+language: Python
+runtime: python-ds
+difficulty: Beginner
+type: Repair
+industry: Transport
+minutes: 35
+skills: pandas, percentiles, time
+team: Lakeside Transit
+entry: main.py
+@@brief
+## Background
+Lakeside Transit tells riders that buses are 2 minutes late on average. Riders do not believe it. Early buses cancel out late ones in the average, and buses that arrive after midnight are counted as almost a day early.
+## Goal
+Repair `delays.py` so the report matches what riders see.
+## Requirements
+- `delays(trips)` takes `route`, `planned` and `actual`, with times like `23:55`. It returns a copy with a `delay` column in whole minutes. Early buses have a negative delay.
+- A bus is never more than 12 hours early or late. So planned `23:55` and actual `00:10` is a delay of 15, and planned `00:05` and actual `23:58` is -7.
+- `report(trips)` returns one row per route with `route`, `trips`, `median`, `p90` and `on_time`, sorted by `on_time` from low to high, then by route.
+- `p90` is the 90th percentile with pandas' usual straight-line method. `median` and `p90` are rounded to 1 decimal.
+- `on_time` is the percentage of trips from 1 minute early to 5 minutes late, both included, rounded to 1 decimal. A bus that leaves 3 minutes early is not on time.
+@@file main.py
+import pandas as pd
+from delays import report
+
+if __name__ == "__main__":
+    print(report(pd.read_csv("trips.csv")).to_string(index=False))
+@@file delays.py
+import pandas as pd
+
+
+def _minutes(times):
+    parts = times.str.split(":", expand=True).astype(int)
+    return parts[0] * 60 + parts[1]
+
+
+def delays(trips):
+    return trips.assign(delay=_minutes(trips["actual"]) - _minutes(trips["planned"]))
+
+
+def report(trips):
+    data = delays(trips)
+    table = data.groupby("route", as_index=False).agg(trips=("delay", "size"), median=("delay", "mean"), p90=("delay", "max"))
+    table["on_time"] = data["delay"].le(5).groupby(data["route"]).mean().mul(100).round(1).values
+    return table
+@@readonly trips.csv
+route,planned,actual
+7,08:00,08:02
+7,09:00,08:56
+7,10:00,10:21
+7,23:55,00:10
+12,08:10,08:12
+12,09:10,09:13
+12,00:05,23:58
+12,11:10,11:10
+@@tests
+import pandas as pd
+from delays import delays, report
+def make(*rows): return pd.DataFrame(rows, columns=["route", "planned", "actual"])
+@check("Delays are whole minutes, negative when early")
+def _():
+    got = delays(make(["a", "08:00", "09:05"], ["a", "08:00", "07:50"]))["delay"].tolist(); assert got == [65, -10], f"delays were {got}"
+@check("Midnight is handled in both directions")
+def _():
+    got = delays(make(["a", "23:55", "00:10"], ["a", "00:05", "23:58"], ["a", "12:00", "23:59"]))["delay"].tolist(); assert got == [15, -7, 719], f"delays were {got}"
+@check("The report uses the median and the 90th percentile")
+def _():
+    r = report(make(*[["a", "08:00", f"08:{m:02d}"] for m in (0, 1, 2, 3, 40)])).iloc[0]; assert r["median"] == 2, f"the median was {r['median']}"; assert close(r["p90"], 25.2), f"p90 was {r['p90']}"; assert r["trips"] == 5
+@check("Too early is not on time, and the limits count")
+def _():
+    r = report(make(*[["a", "08:10", t] for t in ("08:09", "08:15", "08:16", "08:08")])).iloc[0]; assert r["on_time"] == 50, f"on_time was {r['on_time']}"
+@check("The worst route comes first, then the name")
+def _():
+    got = report(make(["c", "08:00", "08:00"], ["b", "08:00", "09:00"], ["a", "08:00", "08:00"]))["route"].tolist(); assert got == ["b", "a", "c"], f"order was {got}"
+@check("The sample report is right")
+def _():
+    got = report(pd.read_csv("trips.csv")).values.tolist(); assert got == [[7, 4, 8.5, 19.2, 25.0], [12, 4, 1.0, 2.7, 75.0]], f"got {got}"
+@@solution delays.py
+import pandas as pd
+
+
+def _minutes(times):
+    parts = times.str.split(":", expand=True).astype(int)
+    return parts[0] * 60 + parts[1]
+
+
+def delays(trips):
+    gap = _minutes(trips["actual"]) - _minutes(trips["planned"])
+    return trips.assign(delay=(gap + 720) % 1440 - 720)
+
+
+def report(trips):
+    data = delays(trips)
+    data["good"] = data["delay"].between(-1, 5) * 100.0
+    table = data.groupby("route", as_index=False).agg(
+        trips=("delay", "size"),
+        median=("delay", "median"),
+        p90=("delay", lambda d: d.quantile(0.9)),
+        on_time=("good", "mean"),
+    )
+    table = table.round({"median": 1, "p90": 1, "on_time": 1})
+    return table.sort_values(["on_time", "route"]).reset_index(drop=True)
+@@lab plant-photo-scorecard
+title: Plant Photo Scorecard
+summary: Score a classifier fairly when one class is much rarer than the others.
+track: Machine learning
+language: Python
+runtime: python-ds
+difficulty: Beginner
+type: Build
+industry: Agriculture
+minutes: 40
+skills: NumPy, precision and recall, evaluation
+team: Leafcheck
+entry: main.py
+@@brief
+## Background
+Leafcheck's model looks at a photo and says whether a leaf is healthy, dry or has rust. It is right 90% of the time, but it almost never finds rust, which is the reason the app exists.
+## Goal
+Complete `scorecard.py` so that every class gets its own score.
+## Requirements
+- `confusion(actual, predicted)` returns `(labels, table)`. `labels` is the sorted list of every label seen in either list. `table[i][j]` counts items that are really `labels[i]` and were predicted as `labels[j]`, as a NumPy array of whole numbers.
+- `scores(actual, predicted)` returns a dictionary of label to `{"precision", "recall", "f1", "count"}`. `count` is how many items really have that label. Do not round.
+- Precision is the share of predictions of a label that are right. Recall is the share of real items of a label that were found. F1 is `2 * precision * recall / (precision + recall)`. Any division by zero gives 0.
+- `macro_f1(actual, predicted)` is the plain average of F1 over all labels, as a float.
+- Lists of different lengths, or empty ones, raise `ValueError`.
+@@file main.py
+from scorecard import confusion, scores, macro_f1
+
+ACTUAL = ["healthy"] * 16 + ["dry"] * 2 + ["rust"] * 2
+PREDICTED = ["healthy"] * 16 + ["dry", "dry"] + ["healthy", "healthy"]
+
+if __name__ == "__main__":
+    labels, table = confusion(ACTUAL, PREDICTED)
+    print(labels)
+    print(table)
+    for label, row in scores(ACTUAL, PREDICTED).items():
+        print(f"{label:8}", {name: round(value, 2) for name, value in row.items()})
+    print("Right answers:", sum(a == p for a, p in zip(ACTUAL, PREDICTED)) / len(ACTUAL))
+    print("Macro F1:", round(macro_f1(ACTUAL, PREDICTED), 3))
+@@file scorecard.py
+import numpy as np
+
+
+def confusion(actual, predicted):
+    # TODO
+    return [], np.zeros((0, 0), dtype=int)
+
+
+def scores(actual, predicted):
+    # TODO
+    return {}
+
+
+def macro_f1(actual, predicted):
+    # TODO
+    return 0.0
+@@tests
+import numpy as np
+from scorecard import confusion, scores, macro_f1
+A, P = list("aaabbc"), list("aabbbb")
+@check("The table has real labels in rows and predictions in columns")
+def _():
+    l, t = confusion(A, P); assert list(l) == ["a", "b", "c"], f"labels were {l}"; assert np.asarray(t).tolist() == [[2, 1, 0], [0, 2, 0], [0, 1, 0]], f"the table was {np.asarray(t).tolist()}"
+@check("A label that was only predicted is included")
+def _():
+    l, t = confusion(["x", "x"], ["x", "y"]); assert list(l) == ["x", "y"] and np.asarray(t).tolist() == [[1, 1], [0, 0]]; assert scores(["x", "x"], ["x", "y"])["y"] == {"precision": 0, "recall": 0, "f1": 0, "count": 0}
+@check("Precision, recall and F1 are right for each label")
+def _():
+    s = scores(A, P); assert close(s["a"]["precision"], 1) and close(s["a"]["recall"], 2 / 3) and close(s["a"]["f1"], .8), f"a was {s['a']}"; assert close(s["b"]["precision"], .5) and close(s["b"]["recall"], 1) and close(s["b"]["f1"], 2 / 3), f"b was {s['b']}"; assert [s[k]["count"] for k in "abc"] == [3, 2, 1]
+@check("A label that is never predicted scores zero without a warning")
+def _():
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error"); s = scores(A, P)["c"]
+    assert s["precision"] == s["recall"] == s["f1"] == 0 and s["count"] == 1, f"c was {s}"
+@check("Macro F1 gives rare labels equal weight")
+def _():
+    got = macro_f1(A, P); assert close(got, (.8 + 2 / 3) / 3), f"got {got}"
+@check("Bad input is refused")
+def _():
+    for f in (confusion, scores, macro_f1): raises(ValueError, f, ["a"], []); raises(ValueError, f, [], [])
+@@solution scorecard.py
+import numpy as np
+
+
+def confusion(actual, predicted):
+    actual, predicted = list(actual), list(predicted)
+    if not actual or len(actual) != len(predicted):
+        raise ValueError("actual and predicted need the same length, above zero")
+    labels = sorted(set(actual) | set(predicted))
+    spot = {label: i for i, label in enumerate(labels)}
+    table = np.zeros((len(labels), len(labels)), dtype=int)
+    for a, p in zip(actual, predicted):
+        table[spot[a], spot[p]] += 1
+    return labels, table
+
+
+def _share(part, whole):
+    return float(part / whole) if whole else 0.0
+
+
+def scores(actual, predicted):
+    labels, table = confusion(actual, predicted)
+    result = {}
+    for i, label in enumerate(labels):
+        precision = _share(table[i, i], table[:, i].sum())
+        recall = _share(table[i, i], table[i].sum())
+        f1 = _share(2 * precision * recall, precision + recall)
+        result[label] = {"precision": precision, "recall": recall, "f1": f1, "count": int(table[i].sum())}
+    return result
+
+
+def macro_f1(actual, predicted):
+    return float(np.mean([row["f1"] for row in scores(actual, predicted).values()]))
+@@lab pharmacy-stock-double-count
+title: Pharmacy Stock Double Count
+summary: Find out why a stock report shows medicine the pharmacy does not have.
+track: Data analytics
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Repair
+industry: Healthcare
+minutes: 45
+skills: pandas, joins, debugging
+team: Corner Cross Pharmacy
+entry: main.py
+@@brief
+## Background
+Corner Cross Pharmacy receives medicine in batches and sells from any batch. Its report joins batches to sales and adds everything up. A medicine with three batches and two sales is counted six times.
+## Goal
+Repair `stock.py` so the report agrees with the shelf.
+## Requirements
+- `report(batches, sales, today)` returns `medicine`, `received`, `sold`, `expired` and `left`, one row per medicine in `batches`, sorted by medicine.
+- `received` adds up all batches of a medicine. `sold` adds up all its sales, or 0.
+- The oldest expiry date is sold first. `expired` counts the units that are still unsold in batches whose `expiry` is before `today`. A batch that expires today can still be used.
+- `left` is `received - sold - expired`.
+- All four numbers are whole numbers.
+- If more was sold than received, raise `ValueError` with a message that contains the medicine's name.
+- Dates are text such as `2026-07-01`.
+@@file main.py
+import pandas as pd
+from stock import report
+
+if __name__ == "__main__":
+    print(report(pd.read_csv("batches.csv"), pd.read_csv("sales.csv"), "2026-07-01").to_string(index=False))
+@@file stock.py
+import pandas as pd
+
+
+def report(batches, sales, today):
+    both = batches.merge(sales, on="medicine")
+    table = both.groupby("medicine", as_index=False).agg(received=("units", "sum"), sold=("quantity", "sum"))
+    old = batches[batches["expiry"] <= today].groupby("medicine")["units"].sum()
+    table["expired"] = table["medicine"].map(old)
+    table["left"] = table["received"] - table["sold"] - table["expired"]
+    return table
+@@readonly batches.csv
+medicine,units,expiry
+Cetirizine,100,2026-06-15
+Cetirizine,60,2026-12-01
+Paracetamol,200,2026-05-30
+Paracetamol,150,2027-01-10
+Paracetamol,50,2026-07-01
+Zinc,40,2027-03-01
+@@readonly sales.csv
+medicine,quantity
+Cetirizine,30
+Cetirizine,40
+Paracetamol,180
+Paracetamol,40
+@@tests
+import pandas as pd
+from stock import report
+B = lambda *r: pd.DataFrame(r, columns=["medicine", "units", "expiry"])
+S = lambda *r: pd.DataFrame(r, columns=["medicine", "quantity"])
+def go(b, s): return report(b, s, "2026-07-01").values.tolist()
+@check("Batches and sales are each counted once")
+def _():
+    got = go(B(["a", 10, "2027-01-01"], ["a", 20, "2027-02-01"]), S(["a", 1], ["a", 2], ["a", 3])); assert got == [["a", 30, 6, 0, 24]], f"got {got}"
+@check("A medicine without sales is still listed")
+def _():
+    got = go(B(["b", 5, "2027-01-01"], ["a", 4, "2026-01-01"]), S(["b", 1])); assert got == [["a", 4, 0, 4, 0], ["b", 5, 1, 0, 4]], f"got {got}"
+@check("Old batches are sold first, so only their rest expires")
+def _():
+    got = go(B(["a", 50, "2027-01-01"], ["a", 10, "2026-01-01"], ["a", 10, "2026-02-01"]), S(["a", 13])); assert got == [["a", 70, 13, 7, 50]], f"got {got}"
+@check("A batch that expires today can be used")
+def _():
+    got = go(B(["a", 9, "2026-07-01"], ["a", 3, "2026-06-30"]), S(["a", 1])); assert got == [["a", 12, 1, 2, 9]], f"got {got}"
+@check("The sample report has whole numbers")
+def _():
+    t = report(pd.read_csv("batches.csv"), pd.read_csv("sales.csv"), "2026-07-01"); assert t.values.tolist() == [["Cetirizine", 160, 70, 30, 60], ["Paracetamol", 400, 220, 0, 180], ["Zinc", 40, 0, 0, 40]], f"got {t.values.tolist()}"; assert list(t.columns) == ["medicine", "received", "sold", "expired", "left"] and all(t[c].dtype.kind == "i" for c in t.columns[1:]), "every number should be whole"
+@check("Selling more than was received is reported")
+def _():
+    e = raises(ValueError, report, B(["Zinc", 5, "2027-01-01"]), S(["Zinc", 6]), "2026-07-01"); assert "Zinc" in str(e), f"the message was {e}"
+@@solution stock.py
+import pandas as pd
+
+
+def report(batches, sales, today):
+    received = batches.groupby("medicine")["units"].sum()
+    old = batches[batches["expiry"] < today].groupby("medicine")["units"].sum()
+    table = pd.DataFrame({"received": received})
+    table["sold"] = sales.groupby("medicine")["quantity"].sum().reindex(table.index, fill_value=0)
+    short = table.index[table["sold"] > table["received"]]
+    if len(short):
+        raise ValueError(f"more sold than received: {', '.join(short)}")
+    # Oldest first means sales use up the expired units before anything else.
+    table["expired"] = (old.reindex(table.index, fill_value=0) - table["sold"]).clip(lower=0)
+    table["left"] = table["received"] - table["sold"] - table["expired"]
+    return table.astype("int64").rename_axis("medicine").sort_index().reset_index()
+@@lab rent-listing-outliers
+title: Rent Listing Outliers
+summary: Flag rents that are odd for their own area without flagging whole areas.
+track: Data science
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Real estate
+minutes: 45
+skills: pandas, quartiles, outliers
+team: Doorstep Rentals
+entry: main.py
+@@brief
+## Background
+Doorstep Rentals wants to catch typing mistakes in its listings, such as a rent with one zero too many. A single limit for the whole city flags every flat by the sea and misses cheap areas completely.
+## Goal
+Complete `outliers.py` so every listing is compared with its own area.
+## Requirements
+- Work with rent per square metre: `rent / size`.
+- `flag(listings, k=1.5)` takes `id`, `area`, `rent` and `size`. It returns a copy, in the same order, with the columns `rate` (rounded to 2 decimals) and `flag`.
+- For each area find the first and third quartile of the unrounded rate, with pandas' usual method. The normal range runs from `Q1 - k * IQR` to `Q3 + k * IQR`, where IQR is `Q3 - Q1`. Values on the edge are normal.
+- `flag` is `low`, `high`, `ok`, `invalid` or `too few`.
+- A listing whose rent or size is missing or not above zero is `invalid`. Its rate is empty, and it does not affect the quartiles.
+- An area with fewer than 5 valid listings cannot be judged, so its valid listings are `too few`.
+- `summary(flagged)` returns a dictionary of flag to count, only for flags that appear.
+@@file main.py
+import pandas as pd
+from outliers import flag, summary
+
+if __name__ == "__main__":
+    flagged = flag(pd.read_csv("listings.csv"))
+    print(flagged.to_string(index=False))
+    print(summary(flagged))
+@@file outliers.py
+import pandas as pd
+
+
+def flag(listings, k=1.5):
+    # TODO
+    return listings.assign(rate=0.0, flag="ok")
+
+
+def summary(flagged):
+    # TODO
+    return {}
+@@readonly listings.csv
+id,area,rent,size
+1,Harbour,60000,50
+2,Harbour,66000,52
+3,Harbour,58000,49
+4,Harbour,620000,51
+5,Harbour,63000,50
+6,Harbour,61000,48
+7,Mill Road,12000,45
+8,Mill Road,1300,48
+9,Mill Road,12500,46
+10,Mill Road,11800,47
+11,Mill Road,12900,50
+12,Mill Road,13000,49
+13,Hilltop,20000,60
+14,Hilltop,21000,0
+@@tests
+import pandas as pd
+from outliers import flag, summary
+def make(rates, area="a"): return pd.DataFrame([(i, area, r if r is None else r * 10, 10) for i, r in enumerate(rates)], columns=["id", "area", "rent", "size"])
+@check("The sample finds both typing mistakes")
+def _():
+    got = flag(pd.read_csv("listings.csv")); assert got["flag"].tolist() == ["ok"] * 3 + ["high"] + ["ok"] * 3 + ["low"] + ["ok"] * 4 + ["too few", "invalid"], f"flags were {got['flag'].tolist()}"; assert got["rate"].tolist()[:2] == [1200, 1269.23], f"rates were {got['rate'].tolist()[:2]}"
+@check("Areas are judged separately")
+def _():
+    got = flag(pd.concat([make([1, 2, 3, 4, 5]), make([101, 102, 103, 104, 105], "b")]))["flag"].tolist(); assert got == ["ok"] * 10, f"flags were {got}"
+@check("Values on the edge are normal")
+def _():
+    got = flag(make([10, 20, 30, 40, 70]))["flag"].tolist(); assert got == ["ok"] * 5, f"flags were {got}"; got = flag(make([10, 20, 30, 40, 71]))["flag"].tolist(); assert got[-1] == "high", f"flags were {got}"
+@check("k changes the range")
+def _():
+    got = flag(make([10, 20, 30, 40, 70]), k=1)["flag"].tolist(); assert got == ["ok"] * 4 + ["high"], f"flags were {got}"
+@check("Invalid listings do not affect the others")
+def _():
+    got = flag(make([10, 20, 30, 40, 70, None, -5000, 0])); assert got["flag"].tolist() == ["ok"] * 5 + ["invalid"] * 3, f"flags were {got['flag'].tolist()}"; assert got["rate"][5:].isna().all(), "invalid rows should have an empty rate"
+@check("Only valid listings count towards the five")
+def _():
+    got = flag(make([1, 1, 1, 90, None]))["flag"].tolist(); assert got == ["too few"] * 4 + ["invalid"], f"flags were {got}"
+@check("The summary counts the flags that appear")
+def _():
+    f = make([10, 20, 30, 40, 71, None]); keep = f.copy(); got = summary(flag(f)); assert got == {"ok": 4, "high": 1, "invalid": 1}, f"got {got}"; pd.testing.assert_frame_equal(f, keep)
+@@solution outliers.py
+import pandas as pd
+
+
+def flag(listings, k=1.5):
+    valid = (listings["rent"] > 0) & (listings["size"] > 0)
+    rate = (listings["rent"] / listings["size"].where(valid)).where(valid)
+    groups = rate.groupby(listings["area"].values)
+    q1 = groups.transform(lambda r: r.quantile(0.25))
+    q3 = groups.transform(lambda r: r.quantile(0.75))
+    known = groups.transform("count")
+    result = pd.Series("ok", index=listings.index)
+    room = k * (q3 - q1)
+    result = result.mask((rate < q1 - room).values, "low").mask((rate > q3 + room).values, "high")
+    result = result.mask((known < 5).values, "too few").mask((~valid).values, "invalid")
+    return listings.assign(rate=rate.round(2).values, flag=result.values)
+
+
+def summary(flagged):
+    return {name: int(count) for name, count in flagged["flag"].value_counts().items()}
+@@lab solar-output-forecast
+title: Solar Output Forecast
+summary: Test simple forecasts honestly before anyone trusts a complicated one.
+track: Data science
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Energy
+minutes: 60
+skills: time series, backtesting, NumPy
+team: Sunfield Cooperative
+entry: main.py
+@@brief
+## Background
+Sunfield Cooperative sells tomorrow's solar power today. A vendor offers an expensive forecast. Before paying, the cooperative wants to know how well two free methods do on its own data.
+## Goal
+Complete `forecast.py` with two forecasts and a fair way to compare them.
+## Requirements
+- `repeat_season(history, steps, season=7)` repeats the last `season` values for as many steps as needed.
+- `moving_average(history, steps, window=3)` returns the mean of the last `window` values for every step.
+- Both return a NumPy array of floats, and raise `ValueError` when the history is shorter than they need.
+- `backtest(values, method, start, steps=1)` walks forward. With the first `start` values as history it forecasts the next `steps` values, then moves on by one value, and stops when fewer than `steps` real values remain. It returns the mean absolute error over all forecast values as a float.
+- `method` is any function that takes `(history, steps)`. It must only ever be given values from before the forecast.
+- `choose(values, methods, start, steps=1)` takes a dictionary of name to method and returns `(name, error)` for the lowest error. On a tie the first name in the dictionary wins.
+- A `backtest` with nothing to forecast raises `ValueError`.
+@@file main.py
+import numpy as np
+from forecast import repeat_season, moving_average, backtest, choose
+
+if __name__ == "__main__":
+    days = np.arange(70)
+    noise = np.random.default_rng(5).normal(0, 1.5, 70)
+    output = 40 + 9 * np.sin(2 * np.pi * days / 7) + noise
+    methods = {"same day last week": repeat_season, "3 day average": moving_average}
+    for name, method in methods.items():
+        print(f"{name:20} error {backtest(output, method, start=28):.2f}")
+    print("Best:", choose(output, methods, start=28))
+@@file forecast.py
+import numpy as np
+
+
+def repeat_season(history, steps, season=7):
+    # TODO
+    return np.zeros(steps)
+
+
+def moving_average(history, steps, window=3):
+    # TODO
+    return np.zeros(steps)
+
+
+def backtest(values, method, start, steps=1):
+    # TODO
+    return 0.0
+
+
+def choose(values, methods, start, steps=1):
+    # TODO
+    return ("", 0.0)
+@@tests
+import numpy as np
+from forecast import repeat_season, moving_average, backtest, choose
+last = lambda h, s: np.repeat(h[-1], s)
+@check("The last season repeats, also past its own length")
+def _():
+    got = np.asarray(repeat_season([9, 1, 2, 3], 5, season=3)).tolist(); assert got == [1, 2, 3, 1, 2], f"got {got}"; assert len(repeat_season(range(10), 2)) == 2
+@check("The moving average uses only the last window")
+def _():
+    got = np.asarray(moving_average([100, 1, 2, 6], 2)).tolist(); assert got == [3, 3], f"got {got}"; got = np.asarray(moving_average([4, 8], 1, window=2)).tolist(); assert got == [6], f"got {got}"
+@check("A history that is too short is refused")
+def _():
+    raises(ValueError, repeat_season, [1, 2], 1); raises(ValueError, moving_average, [1, 2], 1)
+@check("The backtest averages the absolute errors")
+def _():
+    got = backtest([1, 2, 4, 1], last, start=1); assert close(got, 2), f"got {got}"; got = backtest([1, 2, 4, 8], last, start=1, steps=2); assert close(got, (1 + 3 + 2 + 6) / 4), f"got {got}"
+@check("A method never sees the future")
+def _():
+    seen = []
+    def spy(h, s): seen.append((list(h), s)); return np.zeros(s)
+    backtest([5, 6, 7, 8, 9], spy, start=2, steps=2); assert seen == [([5, 6], 2), ([5, 6, 7], 2)], f"the method was given {seen}"
+@check("A method cannot damage the data")
+def _():
+    def rude(h, s): r = np.repeat(float(h[-1]), s); h[:] = [0] * len(h); return r
+    v = np.array([1., 2, 4, 1]); assert close(backtest(v, rude, start=1), 2), "changing the history changed later forecasts"; assert v.tolist() == [1, 2, 4, 1]
+@check("The lowest error wins and ties go to the first")
+def _():
+    v = list(range(10)); up = lambda h, s: h[-1] + np.arange(1, s + 1); n, e = choose(v, {"last": last, "up": up, "up too": up}, start=3); assert n == "up" and close(e, 0), f"got {(n, e)}"
+@check("Nothing to forecast is an error")
+def _(): raises(ValueError, backtest, [1, 2, 3], last, 3)
+@@solution forecast.py
+import numpy as np
+
+
+def repeat_season(history, steps, season=7):
+    history = np.asarray(history, dtype=float)
+    if len(history) < season:
+        raise ValueError("the history is shorter than one season")
+    return np.resize(history[-season:], steps)
+
+
+def moving_average(history, steps, window=3):
+    history = np.asarray(history, dtype=float)
+    if len(history) < window:
+        raise ValueError("the history is shorter than the window")
+    return np.full(steps, history[-window:].mean())
+
+
+def backtest(values, method, start, steps=1):
+    values = np.asarray(values, dtype=float)
+    errors = []
+    for now in range(start, len(values) - steps + 1):
+        guess = np.asarray(method(values[:now].copy(), steps))
+        errors.append(np.abs(guess - values[now:now + steps]))
+    if not errors:
+        raise ValueError("there are no values left to forecast")
+    return float(np.mean(errors))
+
+
+def choose(values, methods, start, steps=1):
+    errors = {name: backtest(values, method, start, steps) for name, method in methods.items()}
+    best = min(errors, key=errors.get)
+    return best, errors[best]
+@@lab grocery-basket-pairs
+title: Grocery Basket Pairs
+summary: Find products that are bought together more often than chance explains.
+track: Data science
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Retail
+minutes: 50
+skills: pandas, association rules, lift
+team: Greenleaf Grocers
+entry: main.py
+@@brief
+## Background
+Greenleaf Grocers wants to put related products on the same shelf. The most common pair is always milk and bread, but only because everybody buys both. The store needs pairs that belong together.
+## Goal
+Complete `pairs.py` to measure support, confidence and lift.
+## Requirements
+- `pair_rules(sales, min_support=0.0)` takes the columns `basket` and `product` and returns `first`, `second`, `support`, `confidence` and `lift`.
+- Support is the share of all baskets that contain both products.
+- Confidence is the share of baskets with `first` that also contain `second`. So each pair gives two rows, one for each direction.
+- Lift is the confidence divided by the share of all baskets that contain `second`.
+- A product counts once per basket, even when it was scanned twice. Baskets with one product still count as baskets.
+- Keep rows whose unrounded support is at least `min_support`, and leave out pairs that never happen. Round the three numbers to 3 decimals.
+- Sort by rounded lift from high to low, then rounded confidence from high to low, then `first`, then `second`.
+- `suggest(rules, product, count=3)` returns up to `count` values of `second` for that `first`, in the order of the rules, only where lift is above 1.
+@@file main.py
+import pandas as pd
+from pairs import pair_rules, suggest
+
+if __name__ == "__main__":
+    rules = pair_rules(pd.read_csv("sales.csv"), min_support=0.2)
+    print(rules.to_string(index=False))
+    print("With pasta, show:", suggest(rules, "pasta"))
+@@file pairs.py
+import pandas as pd
+
+
+def pair_rules(sales, min_support=0.0):
+    # TODO
+    return pd.DataFrame(columns=["first", "second", "support", "confidence", "lift"])
+
+
+def suggest(rules, product, count=3):
+    # TODO
+    return []
+@@readonly sales.csv
+basket,product
+1,milk
+1,bread
+2,milk
+2,bread
+2,pasta
+2,sauce
+3,milk
+3,pasta
+3,sauce
+3,sauce
+4,milk
+4,bread
+5,bread
+5,pasta
+5,sauce
+6,milk
+@@tests
+import pandas as pd
+from pairs import pair_rules, suggest
+def make(*b): return pd.DataFrame([(i, p) for i, ps in enumerate(b) for p in ps], columns=["basket", "product"])
+def row(r, a, b): x = r[(r["first"] == a) & (r["second"] == b)]; assert len(x) == 1, f"expected one row for {a}, {b}, found {len(x)}"; return x.iloc[0][["support", "confidence", "lift"]].tolist()
+@check("Support, confidence and lift are right in both directions")
+def _():
+    r = pair_rules(make("ab", "a", "a", "c")); assert list(r.columns) == ["first", "second", "support", "confidence", "lift"]; assert row(r, "a", "b") == [.25, .333, 1.333], f"a, b was {row(r, 'a', 'b')}"; assert row(r, "b", "a") == [.25, 1, 1.333], f"b, a was {row(r, 'b', 'a')}"
+@check("A product scanned twice counts once")
+def _():
+    r = pair_rules(make("aab", "a")); assert row(r, "a", "b") == [.5, .5, 1]; assert len(r) == 2, "a product was paired with itself"
+@check("Pairs that never happen are left out")
+def _():
+    r = pair_rules(make("ab", "cd")); assert len(r) == 4, f"there were {len(r)} rows"
+@check("The minimum uses the unrounded support")
+def _():
+    f = make("ab", "a", "b"); assert len(pair_rules(f, min_support=1 / 3)) == 2; assert len(pair_rules(f, min_support=.3334)) == 0
+@check("Rows are sorted by lift, confidence and names")
+def _():
+    r = pair_rules(make("ab", "ab", "cd", "c", "xy", "xy")); got = list(zip(r["first"], r["second"])); assert got == [("a", "b"), ("b", "a"), ("d", "c"), ("x", "y"), ("y", "x"), ("c", "d")], f"order was {got}"
+@check("Suggestions leave out products that only look popular")
+def _():
+    r = pair_rules(pd.read_csv("sales.csv")); got = suggest(r, "pasta"); assert list(got) == ["sauce"], f"got {got}"; got = suggest(pair_rules(make("abcd", "e")), "a", count=2); assert list(got) == ["b", "c"], f"got {got}"; assert list(suggest(r, "tea")) == []
+@@solution pairs.py
+import pandas as pd
+
+
+def pair_rules(sales, min_support=0.0):
+    unique = sales[["basket", "product"]].drop_duplicates()
+    baskets = unique["basket"].nunique()
+    share = unique["product"].value_counts() / baskets
+    both = unique.merge(unique, on="basket", suffixes=("_1", "_2"))
+    both = both[both["product_1"] != both["product_2"]]
+    rules = both.groupby(["product_1", "product_2"]).size().div(baskets).reset_index(name="support")
+    rules = rules.rename(columns={"product_1": "first", "product_2": "second"})
+    rules = rules[rules["support"] >= min_support]
+    rules["confidence"] = rules["support"] / rules["first"].map(share)
+    rules["lift"] = rules["confidence"] / rules["second"].map(share)
+    rules = rules.round({"support": 3, "confidence": 3, "lift": 3})
+    return rules.sort_values(["lift", "confidence", "first", "second"], ascending=[False, False, True, True]).reset_index(drop=True)
+
+
+def suggest(rules, product, count=3):
+    fits = rules[(rules["first"] == product) & (rules["lift"] > 1)]
+    return fits["second"].head(count).tolist()
+@@lab website-visit-sessions
+title: Website Visit Sessions
+summary: Group raw clicks into visits and measure where people give up.
+track: Data analytics
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Travel
+minutes: 50
+skills: pandas, sessions, funnels
+team: Wayfare Tickets
+entry: main.py
+@@brief
+## Background
+Wayfare Tickets logs every page a visitor opens, but the log has no idea what a visit is. The team wants to know how many visits reach the payment page, and where the rest stop.
+## Goal
+Complete `visits.py` to build visits from clicks and measure the funnel.
+## Requirements
+- `add_visits(clicks, gap=30)` takes `user`, `time` and `page`. It returns the rows sorted by user, then time, with a `visit` column. Rows with the same user and time keep the order they had.
+- A new visit starts at a user's first click, and whenever more than `gap` minutes passed since that user's previous click. Exactly `gap` minutes is still the same visit.
+- `visit` counts 1, 2, 3 and so on over the whole sorted table, so no two users share a number.
+- `funnel(visits, steps)` returns `step`, `visits` and `percent`. A visit reaches a step when it opened all the steps up to it in the right order. Other pages may come between them.
+- `percent` is the share of all visits, rounded to 1 decimal.
+@@file main.py
+import pandas as pd
+from visits import add_visits, funnel
+
+if __name__ == "__main__":
+    visits = add_visits(pd.read_csv("clicks.csv"))
+    print(visits.to_string(index=False))
+    print(funnel(visits, ["search", "seats", "pay"]).to_string(index=False))
+@@file visits.py
+import pandas as pd
+
+
+def add_visits(clicks, gap=30):
+    # TODO
+    return clicks.assign(visit=1)
+
+
+def funnel(visits, steps):
+    # TODO
+    return pd.DataFrame(columns=["step", "visits", "percent"])
+@@readonly clicks.csv
+user,time,page
+u2,2026-06-01 10:05,seats
+u1,2026-06-01 10:00,search
+u1,2026-06-01 10:12,seats
+u1,2026-06-01 10:20,pay
+u2,2026-06-01 10:00,search
+u1,2026-06-01 15:00,search
+u2,2026-06-01 10:35,pay
+u3,2026-06-01 09:00,pay
+u3,2026-06-01 09:04,search
+@@tests
+import pandas as pd
+from visits import add_visits, funnel
+def make(*r): return pd.DataFrame([(u, "2026-01-01 " + t, p) for u, t, p in r], columns=["user", "time", "page"])
+def pages(*v): return pd.DataFrame([("u", i, p) for i, ps in enumerate(v, 1) for p in ps], columns=["user", "visit", "page"])
+@check("A gap of more than 30 minutes starts a new visit")
+def _():
+    got = add_visits(make(("a", "10:00", "x"), ("a", "10:30", "x"), ("a", "11:01", "x")))["visit"].tolist(); assert got == [1, 1, 2], f"visits were {got}"
+@check("Users never share a visit")
+def _():
+    got = add_visits(make(("b", "10:00", "x"), ("a", "10:01", "x"), ("b", "10:02", "x"))); assert list(zip(got["user"], got["visit"])) == [("a", 1), ("b", 2), ("b", 2)], f"got {list(zip(got['user'], got['visit']))}"
+@check("The gap can be changed")
+def _():
+    f = make(("a", "10:00", "x"), ("a", "10:10", "x")); assert add_visits(f, gap=9)["visit"].tolist() == [1, 2]; assert add_visits(f, gap=10)["visit"].tolist() == [1, 1]
+@check("Clicks at the same time keep their order")
+def _():
+    f = make(*[("a", "10:00", p) for p in "zyxwvutsrqponmlkjihgfedcba"]); keep = f.copy(); got = "".join(add_visits(f)["page"]); assert got == "zyxwvutsrqponmlkjihgfedcba", f"order was {got}"; pd.testing.assert_frame_equal(f, keep)
+@check("The funnel needs the steps in the right order")
+def _():
+    got = funnel(pages("abc", "axb", "bac", "ca", "x"), ["a", "b", "c"]); assert list(got.columns) == ["step", "visits", "percent"]; assert got.values.tolist() == [["a", 4, 80.0], ["b", 2, 40.0], ["c", 1, 20.0]], f"got {got.values.tolist()}"
+@check("The sample funnel is right")
+def _():
+    v = add_visits(pd.read_csv("clicks.csv")); assert v["visit"].max() == 4, f"there were {v['visit'].max()} visits"; got = funnel(v, ["search", "seats", "pay"]).values.tolist(); assert got == [["search", 4, 100.0], ["seats", 2, 50.0], ["pay", 2, 50.0]], f"got {got}"
+@@solution visits.py
+import pandas as pd
+
+
+def add_visits(clicks, gap=30):
+    data = clicks.assign(_at=pd.to_datetime(clicks["time"]))
+    data = data.sort_values(["user", "_at"], kind="stable").reset_index(drop=True)
+    wait = data.groupby("user")["_at"].diff()
+    data["visit"] = (wait.isna() | (wait > pd.Timedelta(minutes=gap))).cumsum()
+    return data.drop(columns="_at")
+
+
+def funnel(visits, steps):
+    reached = [0] * len(steps)
+    groups = visits.groupby("visit", sort=False)["page"]
+    for _, pages in groups:
+        done = 0
+        for page in pages:
+            if done < len(steps) and page == steps[done]:
+                reached[done] += 1
+                done += 1
+    total = visits["visit"].nunique()
+    return pd.DataFrame({"step": steps, "visits": reached, "percent": [round(100 * n / total, 1) if total else 0.0 for n in reached]})
+@@lab clinic-model-leak
+title: Clinic Model Data Leak
+summary: Repair an evaluation that lets the same patient appear in training and testing.
+track: Machine learning
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Repair
+industry: Healthcare
+minutes: 55
+skills: train and test split, data leakage, NumPy
+team: Riverside Clinic research
+entry: main.py
+@@brief
+## Background
+Riverside Clinic's model looked excellent on paper and failed on new patients. Each patient has several visits, and the split puts some of a patient's visits in training and the rest in testing. The scaling and the filled-in values also use the test rows. All data in this lab is made up.
+## Goal
+Repair `evaluate.py` so the test rows stay unknown until the end.
+## Requirements
+- `split(patients, share=0.25, seed=0)` takes one patient id per visit and returns `(train, test)`, two sorted arrays of row numbers. Together they hold every row once.
+- All visits of a patient go to the same side. The number of test patients is `share` times the number of patients, rounded to the nearest whole number with `round`, but at least 1 and never all of them.
+- The same seed gives the same split. The order of the rows must not change which patients are chosen.
+- `Prepare().fit(X)` learns from training rows only: the median of each column without missing values (NaN), and then the mean and standard deviation of each column after filling the gaps with that median. It returns itself.
+- `transform(X)` fills gaps with the learned medians and scales with the learned mean and deviation. A column that never changes becomes 0. It does not change `X`.
+- Fewer than 2 patients raises `ValueError`.
+@@file main.py
+import numpy as np
+from evaluate import split, Prepare
+
+
+def nearest(train_X, train_y, X):
+    gaps = np.linalg.norm(X[:, None] - train_X[None], axis=2)
+    return train_y[gaps.argmin(axis=1)]
+
+
+if __name__ == "__main__":
+    rng = np.random.default_rng(1)
+    patients = np.repeat(np.arange(60), 5)
+    body = rng.normal(0, 1, (60, 6))
+    ill = rng.integers(0, 2, 60)
+    X = body[patients] + rng.normal(0, 0.1, (300, 6))
+    X[rng.random(X.shape) < 0.03] = np.nan
+    train, test = split(patients)
+    prepare = Prepare().fit(X[train])
+    guess = nearest(prepare.transform(X[train]), ill[patients][train], prepare.transform(X[test]))
+    print("Patients on both sides:", len(set(patients[train]) & set(patients[test])))
+    print("Right on test visits:", round((guess == ill[patients][test]).mean(), 2), "(pure chance is about 0.5)")
+@@file evaluate.py
+import numpy as np
+
+
+def split(patients, share=0.25, seed=0):
+    rows = np.random.default_rng(seed).permutation(len(patients))
+    cut = round(len(rows) * share)
+    return np.sort(rows[cut:]), np.sort(rows[:cut])
+
+
+class Prepare:
+    def fit(self, X):
+        return self
+
+    def transform(self, X):
+        X = np.where(np.isnan(X), np.nanmedian(X, axis=0), X)
+        return (X - X.mean(axis=0)) / X.std(axis=0)
+@@tests
+import numpy as np
+from evaluate import split, Prepare
+ids = np.array([f"p{i % 12}" for i in range(50)])
+@check("Every row is used once and row numbers are sorted")
+def _():
+    a, b = split(ids); assert sorted([*a, *b]) == list(range(50)); assert list(a) == sorted(a) and list(b) == sorted(b); assert len(a) and len(b)
+@check("No patient is on both sides")
+def _():
+    for s in range(5): a, b = split(ids, seed=s); both = set(ids[a]) & set(ids[b]); assert not both, f"{len(both)} patients are in training and testing"
+@check("The share counts patients, not visits")
+def _():
+    p = np.array([1] * 90 + [2, 3, 4, 5, 6, 7, 8]); got = [len(set(p[split(p, share, s)[1]])) for share, s in ((.25, 0), (.25, 1), (.5, 2), (.01, 3), (1, 4))]; assert got == [2, 2, 4, 1, 7], f"test patients were {got}, expected [2, 2, 4, 1, 7]"
+@check("The seed decides the split, the row order does not")
+def _():
+    t = lambda p, s: set(p[split(p, seed=s)[1]]); assert t(ids, 3) == t(ids, 3) == t(ids[::-1], 3), "the chosen patients changed with the row order"; assert len({frozenset(t(ids, s)) for s in range(8)}) > 1, "the seed has no effect"
+@check("Medians, means and spread come from training rows")
+def _():
+    p = Prepare().fit(np.array([[1., 5], [3, 5], [np.nan, 5], [8, 5]])); got = p.transform(np.array([[np.nan, 5.], [3.75, 9]])); sd = np.std([1, 3, 3, 8]); assert np.allclose(got, [[(3 - 3.75) / sd, 0], [0, 4]]) or np.allclose(got, [[(3 - 3.75) / sd, 0], [0, 0]]), f"got {got.tolist()}"
+@check("A row's result does not depend on the rows beside it")
+def _():
+    X = np.random.default_rng(2).normal(5, 2, (30, 3)); X[4, 1] = np.nan; p = Prepare().fit(X[:20]); a = p.transform(X[20:]); b = np.vstack([p.transform(X[i:i + 1]) for i in range(20, 30)]); assert np.allclose(a, b), "test rows influence each other"
+@check("The input is not changed")
+def _():
+    X = np.array([[1., np.nan], [2, 3], [4, 9]]); k = X.copy(); assert np.isfinite(Prepare().fit(X).transform(X)).all(); assert np.array_equal(X, k, equal_nan=True)
+@check("A single patient cannot be split")
+def _(): raises(ValueError, split, np.array([1, 1, 1]))
+@@solution evaluate.py
+import numpy as np
+
+
+def split(patients, share=0.25, seed=0):
+    patients = np.asarray(patients)
+    people = np.unique(patients)
+    if len(people) < 2:
+        raise ValueError("a split needs at least 2 patients")
+    count = min(max(round(len(people) * share), 1), len(people) - 1)
+    chosen = np.random.default_rng(seed).permutation(people)[:count]
+    test = np.isin(patients, chosen)
+    return np.flatnonzero(~test), np.flatnonzero(test)
+
+
+class Prepare:
+    def fit(self, X):
+        self.median = np.nanmedian(X, axis=0)
+        filled = self._fill(X)
+        spread = filled.std(axis=0)
+        self.mean, self.spread = filled.mean(axis=0), np.where(spread == 0, 1, spread)
+        self.fixed = spread == 0
+        return self
+
+    def _fill(self, X):
+        return np.where(np.isnan(X), self.median, X)
+
+    def transform(self, X):
+        scaled = (self._fill(X) - self.mean) / self.spread
+        return np.where(self.fixed, 0, scaled)
+@@lab used-scooter-prices
+title: Used Scooter Price Model
+summary: Fit ridge regression with one line of algebra and choose its strength properly.
+track: Machine learning
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Automotive
+minutes: 60
+skills: linear regression, ridge, cross-validation
+team: Second Spin
+entry: main.py
+@@brief
+## Background
+Second Spin buys used scooters and needs a quick, explainable price estimate. Two of its columns nearly repeat each other, which makes ordinary regression give wild numbers. All data in this lab is made up.
+## Goal
+Complete `ridge.py` with ridge regression and cross-validation.
+## Requirements
+- `Ridge(strength=1.0)` has `fit(X, y)`, which returns itself, and `predict(X)`.
+- `fit` finds the weights that minimise the sum of squared errors plus `strength` times the sum of squared weights. The intercept is not penalised. Do not scale the columns.
+- After `fit`, `weights` has one value per column and `intercept` is a float.
+- A strength of 0 must work even when two columns are identical. Use the solution with the smallest weights, as `np.linalg.lstsq` does.
+- `folds(count, k)` returns `k` arrays of row numbers. Row `i` belongs to fold `i % k`. `k` below 2 or above `count` raises `ValueError`.
+- `cross_error(X, y, strength, k=5)` trains without each fold in turn and predicts it. It returns the root of the mean squared error over all rows as a float.
+- `pick_strength(X, y, options, k=5)` returns the option with the lowest error. On a tie the stronger one wins.
+@@file main.py
+import numpy as np
+from ridge import Ridge, cross_error, pick_strength
+
+if __name__ == "__main__":
+    rng = np.random.default_rng(8)
+    age = rng.uniform(1, 10, 40)
+    distance = age * 4 + rng.normal(0, 0.05, 40)
+    power = rng.uniform(80, 150, 40)
+    X = np.column_stack([age, distance, power])
+    price = 60 - 3 * age - 0.2 * distance + 0.25 * power + rng.normal(0, 4, 40)
+    for strength in (0, 0.1, 1, 10, 100):
+        model = Ridge(strength).fit(X, price)
+        print(f"{strength:5}  error {cross_error(X, price, strength):.2f}  weights {model.weights.round(2)}")
+    print("Best strength:", pick_strength(X, price, [0, 0.1, 1, 10, 100]))
+@@file ridge.py
+import numpy as np
+
+
+class Ridge:
+    def __init__(self, strength=1.0):
+        self.strength = strength
+
+    def fit(self, X, y):
+        # TODO
+        self.weights, self.intercept = np.zeros(np.shape(X)[1]), 0.0
+        return self
+
+    def predict(self, X):
+        # TODO
+        return np.zeros(len(X))
+
+
+def folds(count, k):
+    # TODO
+    return []
+
+
+def cross_error(X, y, strength, k=5):
+    # TODO
+    return 0.0
+
+
+def pick_strength(X, y, options, k=5):
+    # TODO
+    return options[0]
+@@tests
+import numpy as np
+from ridge import Ridge, folds, cross_error, pick_strength
+g = np.random.default_rng(4); X = g.normal(2, 1, (40, 3)); y = 5 + X @ [1., -2, .5] + g.normal(0, .5, 40)
+@check("Without a penalty it matches least squares")
+def _():
+    m = Ridge(0).fit(X, y); want = np.linalg.lstsq(np.column_stack([np.ones(40), X]), y, rcond=None)[0]; assert np.allclose([m.intercept, *m.weights], want), f"got {m.intercept}, {m.weights}, expected {want}"; assert np.allclose(m.predict(X), np.column_stack([np.ones(40), X]) @ want)
+@check("The gradient is zero at the solution")
+def _():
+    m = Ridge(7).fit(X, y); e = X @ m.weights + m.intercept - y; assert abs(e.sum()) < 1e-6, "the intercept is penalised or missing"; assert np.allclose(X.T @ e + 7 * m.weights, 0, atol=1e-6), "these weights are not the best ones"
+@check("A huge penalty leaves the mean")
+def _():
+    m = Ridge(1e9).fit(X, y); assert abs(m.weights).max() < 1e-5; assert close(m.intercept, y.mean(), 1e-4), f"the intercept was {m.intercept}"
+@check("Identical columns share the weight")
+def _():
+    a = np.arange(6.); m = Ridge(0).fit(np.column_stack([a, a]), 3 * a + 1); assert np.allclose(m.weights, [1.5, 1.5]) and close(m.intercept, 1), f"got {m.weights}, {m.intercept}"
+@check("Folds deal the rows out in turn")
+def _():
+    got = [list(map(int, f)) for f in folds(7, 3)]; assert got == [[0, 3, 6], [1, 4], [2, 5]], f"got {got}"; raises(ValueError, folds, 5, 1); raises(ValueError, folds, 5, 6)
+@check("Each fold is predicted by a model that has not seen it")
+def _():
+    want = 0
+    for i in range(4):
+        t = np.arange(40) % 4 != i; m = X[t].mean(0); w = np.linalg.solve((X[t] - m).T @ (X[t] - m) + 2 * np.eye(3), (X[t] - m).T @ (y[t] - y[t].mean())); want += ((y[t].mean() + (X[~t] - m) @ w - y[~t]) ** 2).sum()
+    got = cross_error(X, y, 2, k=4); assert close(got, (want / 40) ** .5), f"got {got}, expected {(want / 40) ** .5}"
+@check("The lowest error is picked and ties go to the stronger option")
+def _():
+    o = [1000, 0.1, 1, 100]; assert pick_strength(X, y, o) == min(o, key=lambda s: cross_error(X, y, s)) != 1000; z = np.zeros((10, 1)); assert pick_strength(z, np.arange(10.), [1, 50, 3]) == 50
+@@solution ridge.py
+import numpy as np
+
+
+class Ridge:
+    def __init__(self, strength=1.0):
+        self.strength = strength
+
+    def fit(self, X, y):
+        X, y = np.asarray(X, dtype=float), np.asarray(y, dtype=float)
+        middle, average = X.mean(axis=0), y.mean()
+        columns = X.shape[1]
+        # Extra rows that pull each weight towards zero are the same as the penalty.
+        rows = np.vstack([X - middle, np.sqrt(self.strength) * np.eye(columns)])
+        target = np.concatenate([y - average, np.zeros(columns)])
+        self.weights = np.linalg.lstsq(rows, target, rcond=None)[0]
+        self.intercept = float(average - middle @ self.weights)
+        return self
+
+    def predict(self, X):
+        return np.asarray(X, dtype=float) @ self.weights + self.intercept
+
+
+def folds(count, k):
+    if k < 2 or k > count:
+        raise ValueError("k must be from 2 to the number of rows")
+    return [np.arange(i, count, k) for i in range(k)]
+
+
+def cross_error(X, y, strength, k=5):
+    X, y = np.asarray(X, dtype=float), np.asarray(y, dtype=float)
+    guess = np.empty(len(y))
+    for fold in folds(len(y), k):
+        train = np.setdiff1d(np.arange(len(y)), fold)
+        guess[fold] = Ridge(strength).fit(X[train], y[train]).predict(X[fold])
+    return float(np.sqrt(np.mean((guess - y) ** 2)))
+
+
+def pick_strength(X, y, options, k=5):
+    return min(options, key=lambda strength: (cross_error(X, y, strength, k), -strength))
+@@lab film-club-suggestions
+title: Film Club Suggestions
+summary: Recommend films from similar members, and explain when you cannot.
+track: Machine learning
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Entertainment
+minutes: 55
+skills: NumPy, similarity, recommendations
+team: Reel Friends
+entry: main.py
+@@brief
+## Background
+Members of the Reel Friends film club rate films from 1 to 5. Some members never give more than a 3, so raw ratings make them look different from people with the same taste.
+## Goal
+Complete `suggest.py` to predict ratings from members with similar taste.
+## Requirements
+- `ratings` is an array with a row per member and a column per film. NaN means not rated.
+- `similarity(ratings)` returns a square array. First subtract each member's own mean from their ratings. For two members, use only films that both rated, and take the cosine: the sum of products divided by the product of the two lengths.
+- The similarity is 0 when they share fewer than 2 films or one of the lengths is 0. Every member's similarity with themselves is 1.
+- `predict(ratings, member, film, k=2)` looks at other members who rated the film and have a similarity above 0. Take the `k` most similar. On a tie, take the lower row number.
+- The prediction is the member's mean plus the weighted average of the neighbours' centred ratings for that film. The weights are the similarities. Keep the result from 1 to 5.
+- With no such neighbours, the prediction is the member's mean. A member with no ratings gets `None`.
+- `suggest(ratings, member, count=2, k=2)` returns up to `count` film numbers that the member has not rated, best prediction first, lower film number on a tie. A member with no ratings gets an empty list.
+@@file main.py
+import numpy as np
+from suggest import similarity, predict, suggest
+
+FILMS = ["Quiet Harbour", "Robot Picnic", "Last Tram", "Paper Moonlight", "Goat Season"]
+N = np.nan
+RATINGS = np.array([
+    [5, 1, 4, N, N],
+    [3, 1, 3, 3, 1],
+    [1, 5, N, 1, 5],
+    [5, 2, 5, 4, N],
+    [N, N, N, N, N],
+])
+
+if __name__ == "__main__":
+    print(similarity(RATINGS).round(2))
+    print("Member 0 on Paper Moonlight:", round(predict(RATINGS, 0, 3) or 0, 2))
+    for member in range(len(RATINGS)):
+        print("Member", member, "might like", [FILMS[f] for f in suggest(RATINGS, member)])
+@@file suggest.py
+import numpy as np
+
+
+def similarity(ratings):
+    # TODO
+    return np.eye(len(ratings))
+
+
+def predict(ratings, member, film, k=2):
+    # TODO
+    return None
+
+
+def suggest(ratings, member, count=2, k=2):
+    # TODO
+    return []
+@@tests
+import warnings
+import numpy as np
+from suggest import similarity, predict, suggest
+N = np.nan
+R = np.array([[5, 1, 3, N, N], [3, 1, 2, 3, 1], [1, 5, 3, 1, 5], [N, N, N, N, N], [4, N, N, N, 4]])
+def quiet(f, *a, **k):
+    with warnings.catch_warnings(): warnings.simplefilter("error"); return f(*a, **k)
+@check("Strict and generous members with the same taste are alike")
+def _():
+    s = np.asarray(similarity(np.array([[5., 3, 4], [3, 1, 2], [1, 3, 2]]))); assert np.allclose(s, [[1, 1, -1], [1, 1, -1], [-1, -1, 1]]), f"got {s.round(3).tolist()}"
+@check("Only shared films are compared, with each member's full mean")
+def _():
+    s = similarity(np.array([[5., 1, 3, N], [4, 2, N, 1]])); a, b = np.array([2., -2]), np.array([4 - 7 / 3, 2 - 7 / 3]); want = a @ b / np.linalg.norm(a) / np.linalg.norm(b); assert close(s[0, 1], want) and close(s[1, 0], want), f"got {s[0, 1]}, expected {want}"
+@check("Too little shared data gives zero without a warning")
+def _():
+    s = np.asarray(quiet(similarity, R)); assert s[0, 4] == 0 and s[1, 4] == 0 and s[0, 3] == 0, f"got {s.round(2).tolist()}"; assert np.allclose(np.diag(s), 1) and np.allclose(s, s.T)
+@check("A prediction follows the similar member, not the opposite one")
+def _():
+    got = quiet(predict, R, 0, 3); assert close(got, 4), f"got {got}, expected 4.0"; got = predict(R, 0, 4); assert close(got, 2), f"got {got}, expected 2.0"
+@check("k limits the neighbours and the weights are similarities")
+def _():
+    M = np.array([[5., 1, 3, 3, N], [5, 1, 3, 3, 3], [4, 2, 5, 1, 5], [5, 1, 4, 2, 1]]); s = similarity(M); one = predict(M, 0, 4, k=1); two = predict(M, 0, 4, k=2); m = [np.nanmean(r) for r in M]; o = sorted((1, 2, 3), key=lambda i: -s[0, i])[:2]; w = s[0, o]; assert close(one, m[0] + M[o[0], 4] - m[o[0]]), f"k=1 gave {one}"; assert close(two, m[0] + sum(w[i] * (M[j, 4] - m[j]) for i, j in enumerate(o)) / w.sum()), f"k=2 gave {two}"
+@check("Predictions stay between 1 and 5")
+def _():
+    got = predict(np.array([[5., 5, 4, N], [2, 2, 1, 5]]), 0, 3); assert got == 5, f"got {got}"
+@check("No neighbours gives the mean, no ratings gives None")
+def _():
+    assert close(quiet(predict, R, 4, 1), 4); assert quiet(predict, R, 3, 0) is None; assert list(quiet(suggest, R, 3)) == []
+@check("Suggestions are unrated films, best first")
+def _():
+    got = list(suggest(R, 0)); assert got == [3, 4], f"got {got}"; assert list(suggest(R, 0, count=1)) == [3]; got = list(suggest(R, 4)); assert got == [1, 2], f"got {got}"; assert list(suggest(R, 1)) == []
+@@solution suggest.py
+import numpy as np
+
+
+def _means(ratings):
+    known = ~np.isnan(ratings)
+    count = known.sum(axis=1)
+    return np.where(count > 0, np.where(known, ratings, 0).sum(axis=1) / np.maximum(count, 1), np.nan)
+
+
+def similarity(ratings):
+    ratings = np.asarray(ratings, dtype=float)
+    centred = ratings - _means(ratings)[:, None]
+    result = np.eye(len(ratings))
+    for a in range(len(ratings)):
+        for b in range(a):
+            both = ~np.isnan(ratings[a]) & ~np.isnan(ratings[b])
+            x, y = centred[a, both], centred[b, both]
+            size = np.linalg.norm(x) * np.linalg.norm(y)
+            if both.sum() >= 2 and size > 1e-12:
+                result[a, b] = result[b, a] = x @ y / size
+    return result
+
+
+def predict(ratings, member, film, k=2):
+    ratings = np.asarray(ratings, dtype=float)
+    means = _means(ratings)
+    if np.isnan(means[member]):
+        return None
+    alike = similarity(ratings)[member]
+    fits = [i for i in range(len(ratings)) if i != member and alike[i] > 0 and not np.isnan(ratings[i, film])]
+    fits = sorted(fits, key=lambda i: (-alike[i], i))[:k]
+    guess = means[member]
+    if fits:
+        guess += sum(alike[i] * (ratings[i, film] - means[i]) for i in fits) / sum(alike[i] for i in fits)
+    return float(min(5, max(1, guess)))
+
+
+def suggest(ratings, member, count=2, k=2):
+    ratings = np.asarray(ratings, dtype=float)
+    if np.isnan(ratings[member]).all():
+        return []
+    unseen = [int(f) for f in np.flatnonzero(np.isnan(ratings[member]))]
+    return sorted(unseen, key=lambda f: (-predict(ratings, member, f, k), f))[:count]
+@@lab card-fraud-threshold
+title: Card Fraud Alert Threshold
+summary: Pick the alert level that costs least, instead of the usual 0.5.
+track: Machine learning
+language: Python
+runtime: python-ds
+difficulty: Intermediate
+type: Build
+industry: Finance
+minutes: 45
+skills: NumPy, decision thresholds, cost
+team: Harbour Credit Union
+entry: main.py
+@@brief
+## Background
+Harbour Credit Union scores each card payment from 0 to 1 for fraud. Every alert costs 40 rupees of staff time. Every fraud that slips through costs the amount of the payment. The team uses 0.5 as the alert level because that is what the example code did.
+## Goal
+Complete `threshold.py` to find the alert level that costs least.
+## Requirements
+- A payment gets an alert when its score is at or above the level.
+- `cost(scores, fraud, amounts, level, alert_cost=40)` returns the total as a float: `alert_cost` for every alert, plus the amount of every fraud without an alert.
+- `best_level(scores, fraud, amounts, alert_cost=40)` returns `(level, cost)`. Try every different score as a level, and `inf`, which means no alerts at all. On a tie choose the higher level, because it means fewer alerts.
+- It must handle 200,000 payments in under 3 seconds. Trying each level with a separate pass over the data is too slow.
+- `catch_rate(scores, fraud, level)` returns the share of frauds that get an alert, or `None` when there are no frauds.
+- Arrays of different lengths raise `ValueError`.
+@@file main.py
+import numpy as np
+from threshold import cost, best_level, catch_rate
+
+if __name__ == "__main__":
+    rng = np.random.default_rng(12)
+    fraud = rng.random(20000) < 0.01
+    scores = np.clip(rng.normal(np.where(fraud, 0.45, 0.12), 0.12), 0, 1).round(3)
+    amounts = rng.gamma(2, 900, 20000).round()
+    level, lowest = best_level(scores, fraud, amounts)
+    for name, value in [("No alerts", np.inf), ("Usual 0.5", 0.5), ("Best level", level)]:
+        print(f"{name:11} level {value:5.3f}  cost {cost(scores, fraud, amounts, value):10,.0f}  caught {catch_rate(scores, fraud, value):.0%}")
+@@file threshold.py
+import numpy as np
+
+
+def cost(scores, fraud, amounts, level, alert_cost=40):
+    # TODO
+    return 0.0
+
+
+def best_level(scores, fraud, amounts, alert_cost=40):
+    # TODO
+    return 0.5, cost(scores, fraud, amounts, 0.5, alert_cost)
+
+
+def catch_rate(scores, fraud, level):
+    # TODO
+    return None
+@@tests
+import time
+import numpy as np
+from threshold import cost, best_level, catch_rate
+S, F, A = [.9, .6, .6, .2], [1, 0, 1, 0], [500, 90, 300, 70]
+@check("The cost adds alerts and missed frauds")
+def _():
+    got = [cost(S, F, A, l) for l in (0, .6, .61, .95)]; assert got == [160, 120, 340, 800], f"got {got}"; assert cost(S, F, A, .6, alert_cost=1) == 3
+@check("The best level is found")
+def _():
+    got = best_level(S, F, A); assert got == (.6, 120), f"got {got}"; got = best_level(S, F, A, alert_cost=200); assert got == (.9, 500), f"got {got}"
+@check("No alerts at all can be the best answer")
+def _():
+    got = best_level([.9, .2], [0, 0], [10, 10]); assert got == (np.inf, 0), f"got {got}"; got = best_level(S, F, A, alert_cost=9999); assert got == (np.inf, 800), f"got {got}"
+@check("A tie goes to the higher level")
+def _():
+    got = best_level([.9, .5], [1, 1], [100, 40]); assert got == (.9, 80), f"got {got}"
+@check("It agrees with trying every level")
+def _():
+    g = np.random.default_rng(6)
+    for _i in range(20):
+        s, f, a = g.random(60).round(1), g.random(60) < .3, g.integers(1, 200, 60); c = {l: cost(s, f, a, l) for l in [*set(s.tolist()), np.inf]}; want = min(c, key=lambda l: (c[l], -l)); got = best_level(s, f, a); assert got == (want, c[want]) and c[want] > 0, f"got {got}, expected {(want, c[want])}"
+@check("200,000 payments take under 3 seconds")
+def _():
+    g = np.random.default_rng(1); s = g.random(200000); f = g.random(200000) < s ** 3; a = g.integers(1, 100, 200000); t = time.time(); l, c = best_level(s, f, a); t = time.time() - t; assert t < 3, f"it took {t:.1f} seconds"; assert close(c, cost(s, f, a, l)) and c < min(cost(s, f, a, x) for x in (.2, .5, .8, 1.1)), "this is not the lowest cost"
+@check("The catch rate handles data without fraud")
+def _():
+    assert close(catch_rate(S, F, .7), .5) and close(catch_rate(S, F, .6), 1); assert catch_rate([.4], [0], .1) is None
+@check("Different lengths are refused")
+def _():
+    raises(ValueError, cost, S, F, A[:2], .5); raises(ValueError, best_level, S, F[:1], A); raises(ValueError, catch_rate, S, F[:1], .5)
+@@solution threshold.py
+import numpy as np
+
+
+def _arrays(scores, fraud, *more):
+    arrays = [np.asarray(scores, dtype=float), np.asarray(fraud, dtype=bool), *[np.asarray(m, dtype=float) for m in more]]
+    if len({len(a) for a in arrays}) > 1:
+        raise ValueError("all arrays need the same length")
+    return arrays
+
+
+def cost(scores, fraud, amounts, level, alert_cost=40):
+    scores, fraud, amounts = _arrays(scores, fraud, amounts)
+    alert = scores >= level
+    return float(alert_cost * alert.sum() + amounts[fraud & ~alert].sum())
+
+
+def best_level(scores, fraud, amounts, alert_cost=40):
+    scores, fraud, amounts = _arrays(scores, fraud, amounts)
+    order = np.argsort(-scores, kind="stable")
+    ranked, losses = scores[order], np.where(fraud, amounts, 0)[order]
+    # Entry i is the cost of sending alerts for the i highest scores.
+    totals = losses.sum() - np.concatenate([[0], np.cumsum(losses)]) + alert_cost * np.arange(len(scores) + 1)
+    levels = np.concatenate([[np.inf], ranked])
+    # Equal scores get alerts together, so only the last of each group is a real choice.
+    real = np.concatenate([levels[:-1] != levels[1:], [True]])
+    best = int(np.argmin(np.where(real, totals, np.inf)))
+    return float(levels[best]), float(totals[best])
+
+
+def catch_rate(scores, fraud, level):
+    scores, fraud = _arrays(scores, fraud)
+    return float((scores[fraud] >= level).mean()) if fraud.any() else None
+@@lab crop-advice-tree
+title: Crop Advice Decision Tree
+summary: Grow a small decision tree that farmers can read and question.
+track: Machine learning
+language: Python
+runtime: python-ds
+difficulty: Advanced
+type: Build
+industry: Agriculture
+minutes: 90
+skills: decision trees, recursion, NumPy
+team: Fernleaf Growers
+entry: main.py
+@@brief
+## Background
+Fernleaf Growers advises small farms on which crop suits a field. Farmers will not follow advice they cannot question, so the model must be a short list of yes and no questions. All data in this lab is made up.
+## Goal
+Complete `tree.py` with a decision tree classifier.
+## Requirements
+- `gini(labels)` returns 1 minus the sum of the squared share of each label. An empty list gives 0.
+- `best_split(X, y, min_leaf=1)` returns `(column, value, gain)` or `None`. A split sends rows with `X[column] <= value` left and the rest right.
+- Try the midpoint between each pair of neighbouring different values. Both sides need at least `min_leaf` rows. The gain is the Gini of `y` minus the average Gini of the sides, weighted by their rows.
+- Choose the highest gain. When gains differ by less than `1e-12` they are tied, and the lower column wins, then the lower value. Return `None` when no split has a gain above `1e-12`.
+- `Tree(max_depth=3, min_leaf=1)` has `fit(X, y)`, which returns itself, and `predict(X)`, which returns an array of labels.
+- A group becomes an answer when it is at `max_depth` or has no useful split. The answer is the most common label, or the first in sorted order on a tie.
+- `rules(names)` returns a list of lines. A question is `rain <= 4.5?`, with the value written with `:g`. The yes side comes first, then the no side, each indented by two more spaces. An answer is `-> millet`.
+@@file main.py
+import numpy as np
+from tree import Tree
+
+if __name__ == "__main__":
+    rng = np.random.default_rng(3)
+    rain, soil = rng.uniform(0, 10, 200).round(1), rng.uniform(4, 9, 200).round(1)
+    crop = np.where(rain > 6, "rice", np.where(soil < 6, "millet", "wheat"))
+    mixed = rng.random(200) < 0.05
+    crop[mixed] = rng.choice(["rice", "millet", "wheat"], mixed.sum())
+    X = np.column_stack([rain, soil])
+    tree = Tree(max_depth=2).fit(X[:150], crop[:150])
+    print("\n".join(tree.rules(["rain", "soil"])))
+    print("Right on new fields:", (tree.predict(X[150:]) == crop[150:]).mean())
+@@file tree.py
+import numpy as np
+
+
+def gini(labels):
+    # TODO
+    return 0.0
+
+
+def best_split(X, y, min_leaf=1):
+    # TODO
+    return None
+
+
+class Tree:
+    def __init__(self, max_depth=3, min_leaf=1):
+        self.max_depth, self.min_leaf = max_depth, min_leaf
+
+    def fit(self, X, y):
+        # TODO
+        return self
+
+    def predict(self, X):
+        # TODO
+        return np.array([""] * len(X))
+
+    def rules(self, names):
+        # TODO
+        return []
+@@tests
+import numpy as np
+from tree import gini, best_split, Tree
+X = np.array([[1, 5], [2, 5], [3, 1], [4, 1]], dtype=float)
+@check("Gini measures how mixed a group is")
+def _():
+    got = [gini(list(s)) for s in ("aabb", "aaaa", "abcd", "aaab")]; assert np.allclose(got, [.5, 0, .75, .375]), f"got {got}"; assert gini([]) == 0
+@check("The best split is a midpoint with the right gain")
+def _():
+    got = best_split(np.array([[1.], [2], [10], [12]]), np.array(list("aabb"))); assert got is not None and got[0] == 0 and close(got[1], 6) and close(got[2], .5), f"got {got}"; got = best_split(np.array([[1.], [2], [3], [4]]), np.array(list("abbb"))); assert close(got[1], 1.5) and close(got[2], .375), f"got {got}"
+@check("Ties go to the lower column, then the lower value")
+def _():
+    got = best_split(X, np.array(list("aabb"))); assert got[0] == 0 and close(got[1], 2.5), f"got {got}"; got = best_split(np.array([[1.], [2], [3]]), np.array(list("aba"))); assert close(got[1], 1.5), f"got {got}"
+@check("min_leaf rules out thin splits")
+def _():
+    v, y = np.array([[1.], [2], [3], [4]]), np.array(list("abbb")); got = best_split(v, y, min_leaf=2); assert close(got[1], 2.5) and close(got[2], .125), f"got {got}"; assert best_split(v, y, min_leaf=3) is None
+@check("Useless data gives no split")
+def _():
+    assert best_split(np.ones((4, 2)), np.array(list("abab"))) is None; assert best_split(X, np.array(list("aaaa"))) is None; assert best_split(np.array([[1.], [1], [2], [2]]), np.array(list("abab"))) is None
+@check("The tree learns a rule with two questions")
+def _():
+    g = np.random.default_rng(2); Z = g.random((300, 3)); y = np.where(Z[:, 1] > .5, "p", np.where(Z[:, 2] > .3, "q", "r")); t = Tree(max_depth=2).fit(Z[:200], y[:200]); right = (t.predict(Z[200:]) == y[200:]).mean(); assert right > .95, f"{right:.0%} of new rows were right"
+@check("Depth 0 answers with the most common label, first on a tie")
+def _():
+    for y, want in (("bbba", "b"), ("bbaa", "a")): got = list(Tree(max_depth=0).fit(X, np.array(list(y))).predict(X)); assert got == [want] * 4, f"{y} gave {got}"
+@check("The rules can be read")
+def _():
+    t = Tree().fit(np.array([[1., 9], [2, 9], [3, 1], [4, 9]]), np.array(["no", "no", "yes", "no"])); got = t.rules(["rain", "soil"]); assert got == ["soil <= 5?", "  -> yes", "  -> no"], f"got {got}"
+    got = Tree().fit(np.array([[1.], [2], [3]]), np.array(list("aba"))).rules(["rain"]); assert got == ["rain <= 1.5?", "  -> a", "  rain <= 2.5?", "    -> b", "    -> a"], f"got {got}"
+@@solution tree.py
+import numpy as np
+
+
+def gini(labels):
+    if len(labels) == 0:
+        return 0.0
+    share = np.unique(np.asarray(labels), return_counts=True)[1] / len(labels)
+    return float(1 - (share ** 2).sum())
+
+
+def best_split(X, y, min_leaf=1):
+    X, y = np.asarray(X, dtype=float), np.asarray(y)
+    whole, best = gini(y), None
+    for column in range(X.shape[1]):
+        values = np.unique(X[:, column])
+        for value in (values[:-1] + values[1:]) / 2:
+            left = X[:, column] <= value
+            count = left.sum()
+            if count < min_leaf or len(y) - count < min_leaf:
+                continue
+            gain = whole - (count * gini(y[left]) + (len(y) - count) * gini(y[~left])) / len(y)
+            if gain > (best[2] if best else 0) + 1e-12:
+                best = (column, float(value), float(gain))
+    return best
+
+
+class Tree:
+    def __init__(self, max_depth=3, min_leaf=1):
+        self.max_depth, self.min_leaf = max_depth, min_leaf
+
+    def fit(self, X, y):
+        self.root = self._grow(np.asarray(X, dtype=float), np.asarray(y), 0)
+        return self
+
+    def _grow(self, X, y, depth):
+        split = best_split(X, y, self.min_leaf) if depth < self.max_depth else None
+        if split is None:
+            labels, counts = np.unique(y, return_counts=True)
+            return {"answer": labels[counts.argmax()]}
+        column, value, _ = split
+        left = X[:, column] <= value
+        return {"column": column, "value": value, "yes": self._grow(X[left], y[left], depth + 1), "no": self._grow(X[~left], y[~left], depth + 1)}
+
+    def predict(self, X):
+        answers = []
+        for row in np.asarray(X, dtype=float):
+            node = self.root
+            while "answer" not in node:
+                node = node["yes"] if row[node["column"]] <= node["value"] else node["no"]
+            answers.append(node["answer"])
+        return np.array(answers)
+
+    def rules(self, names):
+        def lines(node, space):
+            if "answer" in node:
+                return [f"{space}-> {node['answer']}"]
+            question = f"{space}{names[node['column']]} <= {node['value']:g}?"
+            return [question, *lines(node["yes"], space + "  "), *lines(node["no"], space + "  ")]
+        return lines(self.root, "")
+@@lab survey-in-two-numbers
+title: A Long Survey in Two Numbers
+summary: Compress survey answers with principal components, and measure what is lost.
+track: Data science
+language: Python
+runtime: python-ds
+difficulty: Advanced
+type: Build
+industry: Research
+minutes: 75
+skills: PCA, linear algebra, NumPy
+team: Openfloor Research
+entry: main.py
+@@brief
+## Background
+Openfloor Research asks office workers 12 questions, and many of them measure nearly the same thing. The team wants to draw every person as one dot on a chart, and to know how much the drawing leaves out. All data in this lab is made up.
+## Goal
+Complete `pca.py` with principal component analysis built on NumPy.
+## Requirements
+- `PCA(count)` has `fit(X)`, which returns itself, `transform(X)` and `restore(Z)`.
+- `fit` subtracts the mean of each column and finds the `count` directions with the most variance. Do not divide by the standard deviation.
+- After `fit`, `directions` has the shape `(count, columns)`. Each row has length 1, and the rows are at right angles to each other, ordered from most to least variance.
+- Make the signs repeatable: in each direction the entry with the largest absolute value is positive. If several are equally large, use the first.
+- `shares` holds each kept direction's share of the total variance. If the data has no variance at all, every share is 0.
+- `transform` uses the mean learned in `fit`. `restore` turns compressed rows back into the original columns.
+- `needed(X, target)` returns the smallest number of directions whose shares add up to at least `target`, allowing for a rounding error of `1e-9`.
+- `count` below 1, or above the smaller of rows and columns, raises `ValueError` in `fit`.
+@@file main.py
+import numpy as np
+from pca import PCA, needed
+
+if __name__ == "__main__":
+    rng = np.random.default_rng(10)
+    noise_level, teamwork = rng.normal(0, 1, (2, 150))
+    questions = np.outer(noise_level, rng.uniform(0.5, 1.5, 12)) + np.outer(teamwork, rng.uniform(-1, 1, 12))
+    answers = 5 + questions + rng.normal(0, 0.3, (150, 12))
+    pca = PCA(2).fit(answers)
+    dots = pca.transform(answers)
+    print("First person as two numbers:", dots[0].round(2))
+    print("Variance kept:", pca.shares.round(3), "total", round(pca.shares.sum(), 3))
+    print("Typical error after restoring:", round(np.abs(pca.restore(dots) - answers).mean(), 3))
+    print("Directions needed for 95%:", needed(answers, 0.95))
+@@file pca.py
+import numpy as np
+
+
+class PCA:
+    def __init__(self, count):
+        self.count = count
+
+    def fit(self, X):
+        # TODO
+        self.directions = np.eye(self.count, np.shape(X)[1])
+        self.shares = np.zeros(self.count)
+        return self
+
+    def transform(self, X):
+        # TODO
+        return np.zeros((len(X), self.count))
+
+    def restore(self, Z):
+        # TODO
+        return np.zeros((len(Z), self.directions.shape[1]))
+
+
+def needed(X, target):
+    # TODO
+    return 1
+@@tests
+import numpy as np
+from pca import PCA, needed
+g = np.random.default_rng(7); X = g.normal(0, 1, (60, 5)) @ g.normal(0, 1, (5, 5)) + 50
+@check("Points on a line have one direction")
+def _():
+    p = PCA(1).fit(np.array([[0., 0], [3, 4], [6, 8]])); assert np.allclose(p.directions, [[.6, .8]]), f"the direction was {p.directions}"; assert np.allclose(p.shares, [1]); got = p.transform([[3, 4], [6, 8]]).ravel(); assert np.allclose(got, [0, 5]), f"got {got}"
+@check("Directions have length 1 and are at right angles")
+def _():
+    d = PCA(4).fit(X).directions; assert d.shape == (4, 5) and np.allclose(d @ d.T, np.eye(4)); assert not np.allclose(abs(d), np.eye(4, 5)), "these are only the original columns"
+@check("They match the largest variances, in order")
+def _():
+    want = np.sort(np.linalg.eigvalsh(np.cov(X.T)))[::-1]; p = PCA(3).fit(X); got = p.transform(X).var(axis=0, ddof=1); assert np.allclose(got, want[:3]), f"variances were {got}, expected {want[:3]}"; assert np.allclose(p.shares, want[:3] / want.sum()), f"shares were {p.shares}"
+@check("Signs are repeatable")
+def _():
+    a, b = PCA(3).fit(X).directions, PCA(3).fit(100 - X).directions; assert np.allclose(a, b), "turning the data around flipped a sign"; assert all(r[abs(r).argmax()] > 0 for r in a)
+@check("Restoring works fully with all directions and best with fewer")
+def _():
+    p = PCA(5).fit(X); assert np.allclose(p.restore(p.transform(X)), X); p = PCA(2).fit(X); err = ((p.restore(p.transform(X)) - X) ** 2).sum(); want = np.sort(np.linalg.eigvalsh((X - X.mean(0)).T @ (X - X.mean(0))))[:3].sum(); assert close(err / want, 1), f"the error was {err}, expected {want}"
+@check("New rows use the learned mean")
+def _():
+    p = PCA(2).fit(X[:40]); assert np.allclose(p.transform(X[40:41]), p.transform(X[40:])[:1]) and abs(p.transform(X[40:41])).max() > 1e-6
+@check("needed counts the directions for a target")
+def _():
+    Y = np.array([[3., 0, 0], [-3, 0, 0], [0, 2, 0], [0, -2, 0], [0, 0, 1], [0, 0, -1]]); got = [needed(Y, t) for t in (.5, 9 / 14, .65, 13 / 14, 1)]; assert got == [1, 1, 2, 2, 3], f"got {got}"
+@check("Flat data and impossible counts are handled")
+def _():
+    p = PCA(2).fit(np.ones((4, 3))); assert np.allclose(p.shares, 0) and np.allclose(p.transform(np.ones((1, 3))), 0); assert np.allclose(p.restore(p.transform(np.ones((2, 3)))), 1)
+    for c in (0, 4): raises(ValueError, PCA(c).fit, np.ones((9, 3)))
+    raises(ValueError, PCA(3).fit, np.ones((2, 5)))
+@@solution pca.py
+import numpy as np
+
+
+class PCA:
+    def __init__(self, count):
+        self.count = count
+
+    def fit(self, X):
+        X = np.asarray(X, dtype=float)
+        if not 1 <= self.count <= min(X.shape):
+            raise ValueError("count must be from 1 to the smaller of rows and columns")
+        self.mean = X.mean(axis=0)
+        _, sizes, directions = np.linalg.svd(X - self.mean, full_matrices=False)
+        # The small allowance makes "equally large" safe against rounding.
+        size = np.abs(directions)
+        first = (size >= size.max(axis=1, keepdims=True) - 1e-12).argmax(axis=1)
+        directions = directions * np.sign(directions[np.arange(len(directions)), first])[:, None]
+        power = sizes ** 2
+        total = power.sum()
+        self.directions = directions[:self.count]
+        self.shares = power[:self.count] / total if total > 0 else np.zeros(self.count)
+        return self
+
+    def transform(self, X):
+        return (np.asarray(X, dtype=float) - self.mean) @ self.directions.T
+
+    def restore(self, Z):
+        return np.asarray(Z, dtype=float) @ self.directions + self.mean
+
+
+def needed(X, target):
+    shares = PCA(min(np.shape(X))).fit(X).shares
+    enough = np.cumsum(shares) >= target - 1e-9
+    return int(enough.argmax()) + 1

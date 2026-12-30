@@ -1,0 +1,488 @@
+@@lab cinema-seat-sales
+title: Cinema Seat Sales
+summary: Find full shows, empty shows and the films that earn their screen.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Beginner
+type: Build
+industry: Entertainment
+minutes: 35
+skills: left join, group by, having
+team: Rialto Cinema
+entry: shows.sql
+@@brief
+## Background
+The Rialto decides every Monday which films stay. The manager wants three short reports from the ticket database. The database is SQLite.
+## Goal
+Complete `shows.sql`, `films.sql` and `weak.sql`.
+## Requirements
+- A ticket with `refunded` set to 1 does not count, in seats or in money.
+- `shows.sql`: columns `film`, `starts`, `sold` and `percent_full`, one row for every show, also those with no tickets. `percent_full` is `sold` as a share of the hall's `seats`, rounded to 1 decimal. Sort by `starts`, then by film.
+- `films.sql`: columns `film`, `shows`, `tickets` and `income`, one row for every film with at least one show. Highest income first, then by film.
+- `weak.sql`: column `film`, for films whose shows together sold less than 25% of their seats. Sort by film. Films without shows are not listed.
+@@file shows.sql
+-- film, starts, sold, percent_full
+SELECT 'TODO' AS film;
+@@file films.sql
+-- film, shows, tickets, income
+SELECT 'TODO' AS film;
+@@file weak.sql
+-- films that sold less than 25% of their seats
+SELECT 'TODO' AS film;
+@@readonly schema.sql
+CREATE TABLE films (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE halls (id INTEGER PRIMARY KEY, name TEXT NOT NULL, seats INTEGER NOT NULL);
+CREATE TABLE shows (id INTEGER PRIMARY KEY, film_id INTEGER NOT NULL REFERENCES films(id), hall_id INTEGER NOT NULL REFERENCES halls(id), starts TEXT NOT NULL);
+CREATE TABLE tickets (id INTEGER PRIMARY KEY, show_id INTEGER NOT NULL REFERENCES shows(id), price INTEGER NOT NULL, refunded INTEGER NOT NULL DEFAULT 0);
+@@readonly data.sql
+INSERT INTO films VALUES (1,'Paper Moonlight'),(2,'Goat Season'),(3,'Last Tram'),(4,'Unseen');
+INSERT INTO halls VALUES (1,'Blue',4),(2,'Red',8);
+INSERT INTO shows VALUES (1,1,1,'2026-03-01 18:00'),(2,2,2,'2026-03-01 18:00'),(3,1,2,'2026-03-01 21:00'),(4,3,1,'2026-03-02 18:00');
+INSERT INTO tickets(show_id,price,refunded) VALUES (1,200,0),(1,200,0),(1,250,0),(2,150,0),(2,150,1),(3,200,0),(3,200,0),(3,200,1);
+@@tests
+const more="INSERT INTO films VALUES (5,'Edge');INSERT INTO shows VALUES (5,5,1,'2026-02-28 10:00'),(6,3,2,'2026-03-02 09:00');INSERT INTO tickets(show_id,price,refunded) VALUES (5,300,0),(6,350,0),(6,350,0),(6,350,1);";
+check('shows.sql lists every show',()=>same(rows('shows.sql'),[{film:'Goat Season',starts:'2026-03-01 18:00',sold:1,percent_full:12.5},{film:'Paper Moonlight',starts:'2026-03-01 18:00',sold:3,percent_full:75},{film:'Paper Moonlight',starts:'2026-03-01 21:00',sold:2,percent_full:25},{film:'Last Tram',starts:'2026-03-02 18:00',sold:0,percent_full:0}]));
+check('shows.sql works with more shows',()=>same(rows('shows.sql',more).map(r=>[r.film,r.sold,r.percent_full]),[['Edge',1,25],['Goat Season',1,12.5],['Paper Moonlight',3,75],['Paper Moonlight',2,25],['Last Tram',2,25],['Last Tram',0,0]]));
+check('films.sql counts shows, tickets and income',()=>same(rows('films.sql'),[{film:'Paper Moonlight',shows:2,tickets:5,income:1050},{film:'Goat Season',shows:1,tickets:1,income:150},{film:'Last Tram',shows:1,tickets:0,income:0}]));
+check('films.sql works with more shows',()=>same(rows('films.sql',more).map(r=>[r.film,r.shows,r.tickets,r.income]),[['Paper Moonlight',2,5,1050],['Last Tram',2,2,700],['Edge',1,1,300],['Goat Season',1,1,150]]));
+check('weak.sql compares all seats of a film',()=>same(rows('weak.sql'),[{film:'Goat Season'},{film:'Last Tram'}]));
+check('weak.sql treats exactly 25% as enough',()=>same(rows('weak.sql',more),[{film:'Goat Season'},{film:'Last Tram'}]));
+@@solution shows.sql
+SELECT f.name AS film, s.starts, COUNT(t.id) AS sold, ROUND(100.0 * COUNT(t.id) / h.seats, 1) AS percent_full
+FROM shows s
+JOIN films f ON f.id = s.film_id
+JOIN halls h ON h.id = s.hall_id
+LEFT JOIN tickets t ON t.show_id = s.id AND t.refunded = 0
+GROUP BY s.id
+ORDER BY s.starts, film;
+@@solution films.sql
+SELECT f.name AS film, COUNT(DISTINCT s.id) AS shows, COUNT(t.id) AS tickets, COALESCE(SUM(t.price), 0) AS income
+FROM films f
+JOIN shows s ON s.film_id = f.id
+LEFT JOIN tickets t ON t.show_id = s.id AND t.refunded = 0
+GROUP BY f.id
+ORDER BY income DESC, film;
+@@solution weak.sql
+WITH sales AS (
+  SELECT s.film_id, h.seats, (SELECT COUNT(*) FROM tickets t WHERE t.show_id = s.id AND t.refunded = 0) AS sold
+  FROM shows s
+  JOIN halls h ON h.id = s.hall_id
+)
+SELECT f.name AS film
+FROM sales
+JOIN films f ON f.id = sales.film_id
+GROUP BY f.id
+HAVING SUM(sold) * 4 < SUM(seats)
+ORDER BY film;
+@@lab contact-list-duplicates
+title: Contact List Duplicates
+summary: Repair queries that merge contacts but lose people and phone numbers.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Beginner
+type: Repair
+industry: Charity
+minutes: 40
+skills: normalising text, group by, nulls
+team: Second Harvest Appeal
+entry: groups.sql
+@@brief
+## Background
+Second Harvest Appeal joined three contact lists. Some people are in it several times with small differences in their email. The clean-up queries treat everybody without an email as one person. The database is SQLite.
+## Goal
+Repair `groups.sql`, `keep.sql` and `count.sql`.
+## Requirements
+- Two contacts are the same person when their emails match after removing spaces around them and ignoring capital letters. A contact whose email is NULL or blank never matches anybody.
+- `groups.sql`: columns `email` (tidied) and `copies`, for people who appear more than once. Most copies first, then by email.
+- `keep.sql`: columns `id`, `name`, `email` and `phone`, one row per person, sorted by `id`. Use the lowest `id` and the name that belongs to it, and the tidied email. For a contact without an email show NULL. `phone` is the first one that is not NULL or blank, in order of `id`, or NULL.
+- `count.sql`: one row with the columns `contacts`, `people` and `without_email`.
+@@file groups.sql
+SELECT email, COUNT(*) AS copies
+FROM contacts
+GROUP BY email
+HAVING COUNT(*) > 1;
+@@file keep.sql
+SELECT MIN(id) AS id, name, email, phone
+FROM contacts
+GROUP BY email;
+@@file count.sql
+SELECT COUNT(*) AS contacts, COUNT(DISTINCT email) AS people, SUM(email = NULL) AS without_email
+FROM contacts;
+@@readonly schema.sql
+CREATE TABLE contacts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, phone TEXT);
+@@readonly data.sql
+INSERT INTO contacts VALUES
+(1,'Meera Rao','meera@example.com',NULL),
+(2,'M. Rao',' Meera@Example.com ','555-0101'),
+(3,'Tom Bell',NULL,'555-0102'),
+(4,'Dev Iyer','dev@example.com','555-0103'),
+(5,'Anita Shah',NULL,NULL),
+(6,'Meera','MEERA@example.com','555-0199'),
+(7,'Dev','dev@example.com ',''),
+(8,'Lost Name','  ','555-0104');
+@@tests
+const more="INSERT INTO contacts VALUES (9,'Zed','zed@example.com',''),(10,'Zed Two','ZED@example.com',NULL),(11,'Al','al@example.com',' '),(12,'Al B','al@example.com','555-0111'),(13,'Al C','al@example.com','555-0100');";
+check('groups.sql finds copies with small differences',()=>same(rows('groups.sql'),[{email:'meera@example.com',copies:3},{email:'dev@example.com',copies:2}]));
+check('groups.sql sorts by copies, then email',()=>same(rows('groups.sql',more).map(r=>[r.email,r.copies]),[['al@example.com',3],['meera@example.com',3],['dev@example.com',2],['zed@example.com',2]]));
+check('keep.sql keeps every person without an email',()=>same(rows('keep.sql').map(r=>r.id),[1,3,4,5,8]));
+check('keep.sql uses the first name and the first real phone',()=>same(rows('keep.sql'),[{id:1,name:'Meera Rao',email:'meera@example.com',phone:'555-0101'},{id:3,name:'Tom Bell',email:null,phone:'555-0102'},{id:4,name:'Dev Iyer',email:'dev@example.com',phone:'555-0103'},{id:5,name:'Anita Shah',email:null,phone:null},{id:8,name:'Lost Name',email:null,phone:'555-0104'}]));
+check('keep.sql works with more contacts',()=>same(rows('keep.sql',more).slice(-2),[{id:9,name:'Zed',email:'zed@example.com',phone:null},{id:11,name:'Al',email:'al@example.com',phone:'555-0111'}]));
+check('count.sql counts people, not rows',()=>{same(rows('count.sql'),[{contacts:8,people:5,without_email:3}]);same(rows('count.sql',more),[{contacts:13,people:7,without_email:3}]);});
+@@solution groups.sql
+SELECT LOWER(TRIM(email)) AS email, COUNT(*) AS copies
+FROM contacts
+WHERE TRIM(email) <> ''
+GROUP BY LOWER(TRIM(email))
+HAVING COUNT(*) > 1
+ORDER BY copies DESC, 1;
+@@solution keep.sql
+WITH tidy AS (
+  SELECT id, name, phone, NULLIF(LOWER(TRIM(email)), '') AS email FROM contacts
+), ranked AS (
+  -- Contacts without an email get a group of their own.
+  SELECT *, COALESCE(email, 'id ' || id) AS person FROM tidy
+)
+SELECT r.id, r.name, r.email,
+  (SELECT p.phone FROM ranked p WHERE p.person = r.person AND TRIM(p.phone) <> '' ORDER BY p.id LIMIT 1) AS phone
+FROM ranked r
+WHERE r.id = (SELECT MIN(p.id) FROM ranked p WHERE p.person = r.person)
+ORDER BY r.id;
+@@solution count.sql
+WITH tidy AS (SELECT NULLIF(LOWER(TRIM(email)), '') AS email FROM contacts)
+SELECT COUNT(*) AS contacts, COUNT(DISTINCT email) + SUM(email IS NULL) AS people, SUM(email IS NULL) AS without_email
+FROM tidy;
+@@lab regional-best-sellers
+title: Regional Best Sellers
+summary: Rank products inside each region and compare every region with the whole.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Intermediate
+type: Build
+industry: Retail
+minutes: 45
+skills: window functions, ranking, percentages
+team: Corner Shop Systems
+entry: top.sql
+@@brief
+## Background
+Corner Shop Systems used to send every region the same list of best sellers. The regions sell very different things, so each one needs its own list. The database is SQLite.
+## Goal
+Complete `top.sql`, `share.sql` and `gap.sql`.
+## Requirements
+- Income is `quantity * price`, added up over all sales of a product in a region.
+- `top.sql`: columns `region`, `place`, `product` and `income`, for places 1 and 2 in each region. Equal incomes share a place, and the next place is not skipped, so 1, 1, 2 is possible. Sort by region, place, then product.
+- `share.sql`: columns `region`, `income` and `percent`, the region's share of all income, rounded to 1 decimal. Highest income first, then by region. Regions without sales are listed with 0.
+- `gap.sql`: columns `region`, `product` and `behind`, for every product that was sold in a region but is not its best. `behind` is how much less it earned than the product with the next higher income in that region. For products with equal income, use the nearest income that is truly higher. Sort by region, `behind`, then product.
+@@file top.sql
+-- region, place, product, income
+SELECT 'TODO' AS region;
+@@file share.sql
+-- region, income, percent
+SELECT 'TODO' AS region;
+@@file gap.sql
+-- region, product, behind
+SELECT 'TODO' AS region;
+@@readonly schema.sql
+CREATE TABLE regions (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE sales (id INTEGER PRIMARY KEY, region_id INTEGER NOT NULL REFERENCES regions(id), product TEXT NOT NULL, quantity INTEGER NOT NULL, price INTEGER NOT NULL);
+@@readonly data.sql
+INSERT INTO regions VALUES (1,'North'),(2,'South'),(3,'Hills');
+INSERT INTO sales(region_id,product,quantity,price) VALUES
+(1,'Tea',10,20),(1,'Rice',4,60),(1,'Soap',6,40),(1,'Tea',1,10),(1,'Salt',5,10),
+(2,'Coconut',12,30),(2,'Rice',2,60),(2,'Tea',3,20);
+@@tests
+const more="INSERT INTO regions VALUES (4,'East');INSERT INTO sales(region_id,product,quantity,price) VALUES (4,'Jam',1,100),(4,'Oil',1,100),(4,'Tea',1,70),(4,'Pen',1,70),(4,'Nut',2,20),(2,'Tea',10,30);";
+check('top.sql ranks inside each region',()=>same(rows('top.sql'),[{region:'North',place:1,product:'Rice',income:240},{region:'North',place:1,product:'Soap',income:240},{region:'North',place:2,product:'Tea',income:210},{region:'South',place:1,product:'Coconut',income:360},{region:'South',place:2,product:'Rice',income:120}]));
+check('top.sql works with more sales',()=>same(rows('top.sql',more).map(r=>[r.region,r.place,r.product]),[['East',1,'Jam'],['East',1,'Oil'],['East',2,'Pen'],['East',2,'Tea'],['North',1,'Rice'],['North',1,'Soap'],['North',2,'Tea'],['South',1,'Coconut'],['South',1,'Tea'],['South',2,'Rice']]));
+check('share.sql adds up to the whole',()=>same(rows('share.sql'),[{region:'North',income:740,percent:57.8},{region:'South',income:540,percent:42.2},{region:'Hills',income:0,percent:0}]));
+check('share.sql works with more sales',()=>same(rows('share.sql',more).map(r=>[r.region,r.income,r.percent]),[['South',840,42.9],['North',740,37.8],['East',380,19.4],['Hills',0,0]]));
+check('gap.sql compares with the next higher income',()=>same(rows('gap.sql'),[{region:'North',product:'Tea',behind:30},{region:'North',product:'Salt',behind:160},{region:'South',product:'Tea',behind:60},{region:'South',product:'Rice',behind:240}]));
+check('gap.sql handles equal incomes',()=>same(rows('gap.sql',more).filter(r=>r.region==='East'),[{region:'East',product:'Nut',behind:30},{region:'East',product:'Pen',behind:30},{region:'East',product:'Tea',behind:30}]));
+@@solution top.sql
+WITH income AS (
+  SELECT region_id, product, SUM(quantity * price) AS income FROM sales GROUP BY region_id, product
+), ranked AS (
+  SELECT *, DENSE_RANK() OVER (PARTITION BY region_id ORDER BY income DESC) AS place FROM income
+)
+SELECT r.name AS region, place, product, income
+FROM ranked
+JOIN regions r ON r.id = region_id
+WHERE place <= 2
+ORDER BY region, place, product;
+@@solution share.sql
+WITH income AS (
+  SELECT r.name AS region, COALESCE(SUM(s.quantity * s.price), 0) AS income
+  FROM regions r
+  LEFT JOIN sales s ON s.region_id = r.id
+  GROUP BY r.id
+)
+SELECT region, income, ROUND(100.0 * income / SUM(income) OVER (), 1) AS percent
+FROM income
+ORDER BY income DESC, region;
+@@solution gap.sql
+WITH income AS (
+  SELECT region_id, product, SUM(quantity * price) AS income FROM sales GROUP BY region_id, product
+)
+SELECT r.name AS region, i.product, MIN(better.income) - i.income AS behind
+FROM income i
+JOIN income better ON better.region_id = i.region_id AND better.income > i.income
+JOIN regions r ON r.id = i.region_id
+GROUP BY i.region_id, i.product
+ORDER BY region, behind, i.product;
+@@lab gym-membership-months
+title: Gym Membership by Month
+summary: Count members in every month, including months when nothing happened.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Intermediate
+type: Build
+industry: Fitness
+minutes: 55
+skills: recursive queries, calendars, churn
+team: Northside Gym
+entry: active.sql
+@@brief
+## Background
+Northside Gym stores when each membership started and ended. The owner asks how many members there were in each month. Grouping the table by month leaves out quiet months and misses everybody who simply stayed. The database is SQLite.
+## Goal
+Complete `active.sql`, `moves.sql` and `stay.sql`.
+## Requirements
+- `memberships` has `member`, `started` and `ended`. `ended` is the last day, or NULL for a membership that still runs. A member can have several memberships, but they never overlap.
+- The months run from `2026-01` to `2026-06`. Every query lists or uses all six.
+- `active.sql`: columns `month` and `members`, the number of different people with a membership on at least one day of the month. Sort by month.
+- `moves.sql`: columns `month`, `joined` and `left`. `joined` counts memberships that started in the month and `left` counts those that ended in it. Sort by month.
+- `stay.sql`: columns `month` and `percent`, for `2026-02` to `2026-06`. It is the share of the people active in the month before who are also active in this month, rounded to 1 decimal, or NULL when nobody was active before. Sort by month.
+## Good to know
+`WITH RECURSIVE` can build the list of months, and `date(day, '+1 month')` moves on by one.
+@@file active.sql
+-- month, members
+SELECT 'TODO' AS month;
+@@file moves.sql
+-- month, joined, left
+SELECT 'TODO' AS month;
+@@file stay.sql
+-- month, percent
+SELECT 'TODO' AS month;
+@@readonly schema.sql
+CREATE TABLE memberships (id INTEGER PRIMARY KEY, member TEXT NOT NULL, started TEXT NOT NULL, ended TEXT);
+@@readonly data.sql
+INSERT INTO memberships(member,started,ended) VALUES
+('Asha','2025-11-10','2026-02-28'),
+('Ben','2026-01-31',NULL),
+('Chitra','2026-02-03','2026-02-20'),
+('Asha','2026-04-15','2026-04-30'),
+('Dev','2025-06-01','2025-12-31'),
+('Esha','2026-06-30',NULL);
+@@tests
+const more="INSERT INTO memberships(member,started,ended) VALUES ('Farid','2026-02-01','2026-02-10'),('Farid','2026-02-20','2026-03-01'),('Gita','2026-05-31','2026-06-01'),('Hari','2026-07-01',NULL);",empty="DELETE FROM memberships;INSERT INTO memberships(member,started,ended) VALUES ('A','2026-04-05','2026-04-06');";
+const months=['2026-01','2026-02','2026-03','2026-04','2026-05','2026-06'],col=(f,c,x)=>{const r=rows(f,x),first=f==='stay.sql'?1:0;same(r.map(q=>q.month),months.slice(first));return r.map(q=>q[c]);};
+check('active.sql counts people who stayed',()=>same(col('active.sql','members'),[2,3,1,2,1,2]));
+check('active.sql counts a person once a month',()=>same(col('active.sql','members',more),[2,4,2,2,2,3]));
+check('moves.sql shows quiet months with zeros',()=>{same(rows('moves.sql')[2],{month:'2026-03',joined:0,left:0});same(col('moves.sql','joined'),[1,1,0,1,0,1]);same(col('moves.sql','left'),[0,2,0,1,0,0]);});
+check('moves.sql counts memberships, not people',()=>{same(col('moves.sql','joined',more),[1,3,0,1,1,1]);same(col('moves.sql','left',more),[0,3,1,1,0,1]);});
+check('stay.sql follows the same people',()=>same(col('stay.sql','percent'),[100,33.3,100,50,100]));
+check('stay.sql is empty when nobody was there before',()=>same(col('stay.sql','percent',empty),[null,null,null,0,null]));
+@@solution active.sql
+WITH RECURSIVE months(first) AS (
+  SELECT '2026-01-01'
+  UNION ALL
+  SELECT date(first, '+1 month') FROM months WHERE first < '2026-06-01'
+)
+SELECT strftime('%Y-%m', first) AS month, COUNT(DISTINCT m.member) AS members
+FROM months
+LEFT JOIN memberships m ON m.started < date(first, '+1 month') AND (m.ended IS NULL OR m.ended >= first)
+GROUP BY first
+ORDER BY first;
+@@solution moves.sql
+WITH RECURSIVE months(first) AS (
+  SELECT '2026-01-01'
+  UNION ALL
+  SELECT date(first, '+1 month') FROM months WHERE first < '2026-06-01'
+), named AS (
+  SELECT strftime('%Y-%m', first) AS month FROM months
+)
+SELECT month,
+  (SELECT COUNT(*) FROM memberships WHERE substr(started, 1, 7) = month) AS joined,
+  (SELECT COUNT(*) FROM memberships WHERE substr(ended, 1, 7) = month) AS left
+FROM named
+ORDER BY month;
+@@solution stay.sql
+WITH RECURSIVE months(first) AS (
+  SELECT '2026-01-01'
+  UNION ALL
+  SELECT date(first, '+1 month') FROM months WHERE first < '2026-06-01'
+), active AS (
+  SELECT DISTINCT first, m.member
+  FROM months
+  JOIN memberships m ON m.started < date(first, '+1 month') AND (m.ended IS NULL OR m.ended >= first)
+)
+SELECT strftime('%Y-%m', months.first) AS month, ROUND(100.0 * COUNT(now.member) / COUNT(before.member), 1) AS percent
+FROM months
+LEFT JOIN active before ON before.first = date(months.first, '-1 month')
+LEFT JOIN active now ON now.first = months.first AND now.member = before.member
+WHERE months.first > '2026-01-01'
+GROUP BY months.first
+ORDER BY month;
+@@lab company-reporting-lines
+title: Company Reporting Lines
+summary: Walk a company's reporting lines to any depth and catch a loop in the data.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Advanced
+type: Build
+industry: Human resources
+minutes: 60
+skills: recursive queries, hierarchies, aggregation
+team: Openfloor Offices
+entry: chain.sql
+@@brief
+## Background
+Openfloor Offices keeps one row per person with the id of their manager. Questions such as how many people work under someone, at any level, took a week of spreadsheet work. The database is SQLite.
+## Goal
+Complete `chain.sql`, `teams.sql` and `loops.sql`.
+## Requirements
+- The person at the top has `manager_id` NULL. There can be more than one.
+- `chain.sql`: columns `name`, `level` and `path`. The top is level 0. `path` is the names from the top down, joined with ` > `. Sort by `path`. People who cannot be reached from a top person are not listed.
+- `teams.sql`: columns `name`, `people` and `pay`, one row for everybody who manages someone. `people` counts everyone below them at any level, and `pay` adds up those people's salaries, without the manager's own. Most people first, then by name. The data for this query never has a loop.
+- `loops.sql`: column `name`, for everyone who is their own manager at some distance, for example when A reports to B and B reports to A. Sort by name. Someone who only reports into a loop is not part of it. The query must finish even when there are loops.
+@@file chain.sql
+-- name, level, path
+SELECT 'TODO' AS name;
+@@file teams.sql
+-- name, people, pay
+SELECT 'TODO' AS name;
+@@file loops.sql
+-- name
+SELECT 'TODO' AS name;
+@@readonly schema.sql
+CREATE TABLE staff (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, manager_id INTEGER REFERENCES staff(id), salary INTEGER NOT NULL);
+@@readonly data.sql
+INSERT INTO staff VALUES (1,'Asha',NULL,900),(2,'Ben',1,500),(3,'Chitra',1,600),(4,'Dev',2,300),(5,'Esha',2,320),(6,'Farid',4,200);
+@@tests
+const more="INSERT INTO staff VALUES (7,'Gita',NULL,800),(8,'Hari',7,100),(9,'Isha',3,250);",loop="PRAGMA foreign_keys=OFF;INSERT INTO staff VALUES (20,'Uma',22,10),(21,'Vik',20,10),(22,'Wen',21,10),(23,'Xan',22,10),(24,'Yash',24,10),(25,'Zoe',23,10);";
+check('chain.sql shows level and path',()=>same(rows('chain.sql'),[{name:'Asha',level:0,path:'Asha'},{name:'Ben',level:1,path:'Asha > Ben'},{name:'Dev',level:2,path:'Asha > Ben > Dev'},{name:'Farid',level:3,path:'Asha > Ben > Dev > Farid'},{name:'Esha',level:2,path:'Asha > Ben > Esha'},{name:'Chitra',level:1,path:'Asha > Chitra'}]));
+check('chain.sql allows several top people and leaves out loops',()=>{same(rows('chain.sql',more).slice(-3).map(r=>r.path),['Asha > Chitra > Isha','Gita','Gita > Hari']);same(rows('chain.sql',loop).length,6);});
+check('teams.sql counts everyone below',()=>same(rows('teams.sql'),[{name:'Asha',people:5,pay:1920},{name:'Ben',people:3,pay:820},{name:'Dev',people:1,pay:200}]));
+check('teams.sql works with more people',()=>same(rows('teams.sql',more).map(r=>[r.name,r.people,r.pay]),[['Asha',6,2170],['Ben',3,820],['Chitra',1,250],['Dev',1,200],['Gita',1,100]]));
+check('loops.sql is empty for good data',()=>same(rows('loops.sql'),[]));
+check('loops.sql finds everyone inside a loop and nobody else',()=>same(rows('loops.sql',loop).map(r=>r.name),['Uma','Vik','Wen','Yash']));
+@@solution chain.sql
+WITH RECURSIVE chain AS (
+  SELECT id, name, 0 AS level, name AS path FROM staff WHERE manager_id IS NULL
+  UNION ALL
+  SELECT s.id, s.name, c.level + 1, c.path || ' > ' || s.name
+  FROM chain c
+  JOIN staff s ON s.manager_id = c.id
+)
+SELECT name, level, path FROM chain ORDER BY path;
+@@solution teams.sql
+WITH RECURSIVE below(boss, person) AS (
+  SELECT manager_id, id FROM staff WHERE manager_id IS NOT NULL
+  UNION ALL
+  SELECT b.boss, s.id FROM below b JOIN staff s ON s.manager_id = b.person
+)
+SELECT m.name, COUNT(*) AS people, SUM(s.salary) AS pay
+FROM below b
+JOIN staff m ON m.id = b.boss
+JOIN staff s ON s.id = b.person
+GROUP BY b.boss
+ORDER BY people DESC, m.name;
+@@solution loops.sql
+-- UNION drops pairs that were seen before, so this stops even inside a loop.
+WITH RECURSIVE above(person, boss) AS (
+  SELECT id, manager_id FROM staff WHERE manager_id IS NOT NULL
+  UNION
+  SELECT a.person, s.manager_id FROM above a JOIN staff s ON s.id = a.boss WHERE s.manager_id IS NOT NULL
+)
+SELECT s.name FROM above a JOIN staff s ON s.id = a.person WHERE a.person = a.boss ORDER BY s.name;
+@@lab machine-downtime-runs
+title: Machine Downtime Runs
+summary: Turn minute by minute status rows into periods, and measure how long repairs take.
+track: SQL practice
+language: SQL
+runtime: sql
+difficulty: Advanced
+type: Build
+industry: Manufacturing
+minutes: 60
+skills: gaps and islands, window functions, time
+team: Kestrel Bottling
+entry: periods.sql
+@@brief
+## Background
+Each machine at Kestrel Bottling reports its status from time to time. The table has thousands of rows that say the same thing again and again. The engineers want to see periods, not rows. The database is SQLite.
+## Goal
+Complete `periods.sql`, `longest.sql` and `uptime.sql`.
+## Requirements
+- `readings` has `machine`, `at` (minutes after midnight) and `status`, which is `up` or `down`. A status lasts until the machine's next reading. The last reading of each machine only marks the end of its data and has no length.
+- A period is a run of readings of one machine with the same status. It ends at the first reading with the other status, or at the machine's last reading.
+- `periods.sql`: columns `machine`, `status`, `began`, `ended` and `minutes`. Leave out a period of 0 minutes. Sort by machine, then `began`.
+- `longest.sql`: columns `machine`, `began` and `minutes`, for the longest `down` period of each machine that had one. On a tie use the earliest. Sort by minutes from high to low, then by machine.
+- `uptime.sql`: columns `machine` and `percent`, the share of the machine's recorded time that it was up, rounded to 1 decimal. Lowest first, then by machine. Leave out machines with no recorded time.
+- No machine has two readings at the same minute. Readings are not stored in order.
+@@file periods.sql
+-- machine, status, began, ended, minutes
+SELECT 'TODO' AS machine;
+@@file longest.sql
+-- machine, began, minutes
+SELECT 'TODO' AS machine;
+@@file uptime.sql
+-- machine, percent
+SELECT 'TODO' AS machine;
+@@readonly schema.sql
+CREATE TABLE readings (id INTEGER PRIMARY KEY, machine TEXT NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('up','down')));
+@@readonly data.sql
+INSERT INTO readings(machine,at,status) VALUES
+('Capper',500,'up'),('Filler',480,'up'),('Filler',500,'up'),('Filler',530,'down'),('Filler',545,'down'),('Filler',560,'up'),('Filler',600,'up'),
+('Capper',480,'up'),('Capper',520,'down'),('Capper',525,'up'),('Capper',560,'down'),('Capper',580,'down');
+@@tests
+const more="INSERT INTO readings(machine,at,status) VALUES ('Boxer',10,'down'),('Boxer',30,'up'),('Boxer',40,'down'),('Boxer',60,'up'),('Lamp',5,'up'),('Oven',0,'up'),('Oven',90,'up'),('Filler',700,'down');";
+check('periods.sql joins equal readings',()=>same(rows('periods.sql'),[{machine:'Capper',status:'up',began:480,ended:520,minutes:40},{machine:'Capper',status:'down',began:520,ended:525,minutes:5},{machine:'Capper',status:'up',began:525,ended:560,minutes:35},{machine:'Capper',status:'down',began:560,ended:580,minutes:20},{machine:'Filler',status:'up',began:480,ended:530,minutes:50},{machine:'Filler',status:'down',began:530,ended:560,minutes:30},{machine:'Filler',status:'up',began:560,ended:600,minutes:40}]));
+check('periods.sql leaves out periods without length',()=>same(rows('periods.sql',more).filter(r=>r.machine!=='Capper').map(r=>[r.machine,r.status,r.began,r.ended]),[['Boxer','down',10,30],['Boxer','up',30,40],['Boxer','down',40,60],['Filler','up',480,530],['Filler','down',530,560],['Filler','up',560,700],['Oven','up',0,90]]));
+check('longest.sql finds the worst stop',()=>same(rows('longest.sql'),[{machine:'Filler',began:530,minutes:30},{machine:'Capper',began:560,minutes:20}]));
+check('longest.sql uses the earliest on a tie',()=>same(rows('longest.sql',more),[{machine:'Filler',began:530,minutes:30},{machine:'Boxer',began:10,minutes:20},{machine:'Capper',began:560,minutes:20}]));
+check('uptime.sql weighs by time, not by rows',()=>same(rows('uptime.sql'),[{machine:'Capper',percent:75},{machine:'Filler',percent:75}]));
+check('uptime.sql works with more machines',()=>same(rows('uptime.sql',more).map(r=>[r.machine,r.percent]),[['Boxer',20],['Capper',75],['Filler',86.4],['Oven',100]]));
+@@solution periods.sql
+WITH steps AS (
+  SELECT machine, at, status, LEAD(at) OVER w AS until, status IS NOT LAG(status) OVER w AS changed
+  FROM readings
+  WINDOW w AS (PARTITION BY machine ORDER BY at)
+), runs AS (
+  SELECT *, SUM(changed) OVER (PARTITION BY machine ORDER BY at) AS run FROM steps
+)
+SELECT machine, status, MIN(at) AS began, MAX(until) AS ended, MAX(until) - MIN(at) AS minutes
+FROM runs
+WHERE until IS NOT NULL
+GROUP BY machine, run
+ORDER BY machine, began;
+@@solution longest.sql
+WITH steps AS (
+  SELECT machine, at, status, LEAD(at) OVER w AS until, status IS NOT LAG(status) OVER w AS changed
+  FROM readings
+  WINDOW w AS (PARTITION BY machine ORDER BY at)
+), runs AS (
+  SELECT *, SUM(changed) OVER (PARTITION BY machine ORDER BY at) AS run FROM steps
+), stops AS (
+  SELECT machine, MIN(at) AS began, MAX(until) - MIN(at) AS minutes
+  FROM runs
+  WHERE until IS NOT NULL AND status = 'down'
+  GROUP BY machine, run
+), ranked AS (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY machine ORDER BY minutes DESC, began) AS place FROM stops
+)
+SELECT machine, began, minutes FROM ranked WHERE place = 1 ORDER BY minutes DESC, machine;
+@@solution uptime.sql
+WITH steps AS (
+  SELECT machine, status, LEAD(at) OVER (PARTITION BY machine ORDER BY at) - at AS minutes FROM readings
+)
+SELECT machine, ROUND(100.0 * SUM(CASE WHEN status = 'up' THEN minutes ELSE 0 END) / SUM(minutes), 1) AS percent
+FROM steps
+WHERE minutes IS NOT NULL
+GROUP BY machine
+ORDER BY percent, machine;
